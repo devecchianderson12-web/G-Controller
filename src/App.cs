@@ -11,7 +11,7 @@ namespace GControl
 {
     static class Program
     {
-        public const string Version = "1.5.0";
+        public const string Version = "1.6.0";
 
         // true si la app se reabrió sola tras un fallo: arranca oculta en la bandeja.
         public static bool Restarted;
@@ -26,6 +26,12 @@ namespace GControl
                 Application.EnableVisualStyles();
                 using (var f = new MainForm()) f.Snap(args[1]);
                 return;
+            }
+            if (args.Length == 1 && (args[0] == "--audio-link" || args[0] == "--audio-unlink"))
+            {
+                // Copia con permisos de administrador: conecta o desconecta Equalizer APO y sale.
+                try { Environment.Exit(args[0] == "--audio-link" ? EqApo.Link() : EqApo.Unlink()); }
+                catch (Exception e) { Log(e); Environment.Exit(1); }
             }
             Restarted = args.Length > 0 && args[0] == "--restart";
 
@@ -210,7 +216,7 @@ namespace GControl
             stage.Dock = DockStyle.Fill;
             stage.BackColor = Theme.Back;
             body.Controls.Add(stage);
-            foreach (var p in new[] { home, device, settings }) { p.Dock = DockStyle.Fill; p.BackColor = Theme.Back; stage.Controls.Add(p); }
+            foreach (var p in new[] { home, device, settings, audioPage }) { p.Dock = DockStyle.Fill; p.BackColor = Theme.Back; stage.Controls.Add(p); }
             Controls.Add(body);
             Controls.Add(top);
             device.Resize += (s, e) => Responsive(device);
@@ -248,6 +254,9 @@ namespace GControl
 
             // Procesado de voz guardado: arranca si estaba activo.
             UpdateEngine(false);
+
+            // Audio de todo Windows (Equalizer APO): reescribe la configuración guardada.
+            InitAudio();
         }
 
         static Icon MakeIcon(int size)
@@ -288,10 +297,14 @@ namespace GControl
             top.MouseDown += Drag;
             top.DoubleClick += (s, e) => ToggleMaximize();
 
-            var tab = new Label { Text = "Dispositivos", ForeColor = Theme.Accent, Font = Theme.Bold(11f), AutoSize = true, Cursor = Cursors.Hand, BackColor = Theme.Back };
-            tab.Location = new Point(92, 31);
-            tab.Click += (s, e) => ShowPage(home);
-            top.Controls.Add(tab);
+            tabDevices = new Label { Text = "Dispositivos", ForeColor = Theme.Accent, Font = Theme.Bold(11f), AutoSize = true, Cursor = Cursors.Hand, BackColor = Theme.Back };
+            tabDevices.Location = new Point(92, 31);
+            tabDevices.Click += (s, e) => ShowPage(home);
+            top.Controls.Add(tabDevices);
+            tabAudio = new Label { Text = "Audio", ForeColor = Theme.Dim, Font = Theme.Bold(11f), AutoSize = true, Cursor = Cursors.Hand, BackColor = Theme.Back };
+            tabAudio.Location = new Point(212, 31);
+            tabAudio.Click += (s, e) => OpenAudio();
+            top.Controls.Add(tabAudio);
 
             var gear = new IconButton(IconButton.Kind.Gear) { Size = new Size(40, 40) };
             gear.Click += (s, e) => ShowPage(settings);
@@ -312,6 +325,7 @@ namespace GControl
         }
 
         IconButton max;
+        Label tabDevices, tabAudio;
 
         // Maximizar con la animación nativa de Windows, como G HUB.
         void ToggleMaximize()
@@ -356,6 +370,11 @@ namespace GControl
         void ShowPage(Panel p)
         {
             foreach (Control c in stage.Controls) c.Visible = c == p;
+            if (tabAudio != null)
+            {
+                tabAudio.ForeColor = p == audioPage ? Theme.Accent : Theme.Dim;
+                tabDevices.ForeColor = p == audioPage ? Theme.Dim : Theme.Accent;
+            }
             Responsive(p);
         }
 
@@ -985,6 +1004,7 @@ namespace GControl
             OpenHeadset(); Application.DoEvents(); save(this, "g733.png");
             OpenMouse(); Application.DoEvents(); save(this, "g305.png");
             OpenMic(); Application.DoEvents(); save(this, "mic.png");
+            OpenAudio(); Application.DoEvents(); save(this, "audio.png");
             ClientSize = new Size(1600, 900); Application.DoEvents();
             OpenHeadset(); Application.DoEvents(); save(this, "g733_max.png");
             OpenMic(); Application.DoEvents(); save(this, "mic_max.png");

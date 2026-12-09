@@ -193,6 +193,7 @@ namespace GControl
             var rc = new RectangleF(0, 0, Width - 1, Height - 1);
             Color bg = Filled ? (Hot ? Color.FromArgb(70, 180, 255) : Theme.Accent)
                      : Selected ? Color.FromArgb(70, 26, 159, 255)
+                     : Parent != null && Parent.BackColor == Theme.Card ? (Hot ? Color.FromArgb(66, 67, 72) : Theme.CardOff) // sobre una tarjeta
                      : Hot ? Theme.CardHot : Theme.Card;
             using (var p = Art.Round(rc, 6))
             {

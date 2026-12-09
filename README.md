@@ -15,6 +15,8 @@ App mínima para el ratón **G305** (receptor LIGHTSPEED) y los auriculares **G7
 - **Ajustes:** iniciar con Windows, iniciar minimizado y buscar actualizaciones.
 - **Actualizaciones:** al abrir y cada 6 h busca una release nueva. Si hay, sale un aviso; **Actualizar** baja el `.exe`, lo reemplaza y reinicia la app.
 
+- **Audio (todo Windows):** ecualizador de 10 bandas (31 Hz–16 kHz, ±12 dB), refuerzo de graves (intensidad y corte), envolvente virtual propio (Gaming, Entretenimiento, Música, con intensidad), perfiles (Default, Gaming, Bass Boost, Music, Movie, FPS, Como G HUB y propios: guardar, duplicar, borrar), filtros de micrófono para todas las apps (ganancia, filtro de graves, EQ de voz), interruptor general, selector de salida/micrófono (prioriza el G733) e indicadores de efectos activos. Ver abajo.
+
 Cierra G HUB mientras usas esta app: si no, los dos controlan los aparatos y el G1 hace dos cosas. La app avisa si G HUB está abierto.
 
 ## Uso
@@ -27,6 +29,22 @@ En [Releases](../../releases) hay dos opciones:
 Si algo falla por dentro, la app no se cierra: anota el error en `%LOCALAPPDATA%\GController\errores.log` y sigue funcionando.
 
 Requiere .NET Framework 4.x (ya viene con Windows 10 y 11).
+
+## Audio de todo Windows
+
+El sonido lo procesa [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) (gratis, código abierto), que queda dentro del motor de audio de Windows. G Controller solo escribe su configuración, así que:
+
+- todo lo que suena (juegos, Discord, navegador) pasa por los efectos, sin dispositivo virtual y con latencia casi nula (filtros IIR; la sala del envolvente es una convolución corta);
+- si G Controller se cierra, el sonido sigue con los últimos ajustes; con el interruptor general apagado o el perfil Default, el audio es el original;
+- hay protección anti-saturación: se baja el volumen previo lo mismo que suben los filtros;
+- cada efecto se aplica una sola vez, solo al dispositivo elegido.
+
+Puesta en marcha (una sola vez, requiere administrador):
+
+1. Instalar Equalizer APO y, en su selector de dispositivos, marcar el G733 (salida y micrófono). Reiniciar.
+2. En **Audio**, tocar **Conectar**: G Controller agrega una línea `Include: GController\gcontroller.txt` a `config.txt` y crea esa carpeta con permiso de escritura para tu usuario. **Desconectar** la quita y deja el audio original.
+
+Limitaciones: el envolvente es propio (no es DTS Headphone:X). Con un dispositivo estéreo no hay posicionamiento 7.1 real; si Windows entrega 7.1/5.1 al dispositivo, cada canal se ubica en los dos oídos. Para CS2 conviene el HRTF del juego. Puerta de ruido, compresor, limitador y reducción de ruido del micrófono están en **Micrófono y voz** (necesitan un cable de audio virtual para otras apps). El desinstalador vacía el archivo de G Controller para que no queden efectos.
 
 ## Compilar
 

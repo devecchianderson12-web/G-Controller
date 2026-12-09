@@ -93,6 +93,7 @@ namespace GControl
         {
             "Radio AM", "Broadcaster 1", "Broadcaster 2", "Emisora FM",
             "Voz alta - Fuerte", "Voz alta - Suave", "Voz baja - Fuerte", "Voz baja - Suave",
+            "DonOBO (de G HUB)",
         };
 
         public static VoiceSettings BuiltIn(string name, VoiceSettings current)
@@ -111,6 +112,8 @@ namespace GControl
                 case "Voz alta - Suave": v.HpHz = 120; Eq(v, -2, 1, 2); v.GateDb = -55; v.CompDb = -18; v.LimitDb = 2; break;
                 case "Voz baja - Fuerte": v.HpHz = 60; Eq(v, 6, -2, 3); v.GateDb = -45; v.CompDb = -30; v.LimitDb = 8; break;
                 case "Voz baja - Suave": v.HpHz = 50; Eq(v, 3, -1, 1); v.GateDb = -55; v.CompDb = -18; v.LimitDb = 2; break;
+                // Tu preajuste Blue VO!CE de G HUB llevado a este motor (aproximado).
+                case "DonOBO (de G HUB)": v.HpHz = 20; Eq(v, 6, -15, 1); v.GateDb = -45; v.NrOn = true; v.NrDb = -20; v.DeessOn = true; v.DeessRatio = 20; v.CompDb = -24; v.CompRatio = 10; v.LimitDb = 1; break;
             }
             return v;
         }

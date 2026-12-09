@@ -114,6 +114,24 @@ namespace GControl
                 if (run != null && run.GetValue("GController") != null) run.SetValue("GController", "\"" + Exe + "\"");
         }
 
+        // Si se usó la sección Audio: deja vacío el archivo de G Controller en Equalizer APO para que
+        // el sonido vuelva a ser el original (la carpeta y la línea Include requieren administrador y no molestan).
+        static void ClearAudio()
+        {
+            try
+            {
+                string cfg;
+                using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\EqualizerAPO"))
+                    cfg = k == null ? null : k.GetValue("ConfigPath") as string;
+                if (string.IsNullOrEmpty(cfg)) return;
+                string dir = Path.Combine(cfg, "GController");
+                if (!Directory.Exists(dir)) return;
+                File.WriteAllText(Path.Combine(dir, "gcontroller.txt"), "# G Controller desinstalado: sin efectos.\r\n");
+                foreach (var f in Directory.GetFiles(dir, "room_*.wav")) try { File.Delete(f); } catch { }
+            }
+            catch { }
+        }
+
         // Borra todo: programa, accesos, registro, configuración y el log de errores.
         public static void Uninstall()
         {
@@ -129,6 +147,7 @@ namespace GControl
             }
             catch { }
             try { Directory.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GController"), true); } catch { }
+            ClearAudio();
             try { File.Delete(Exe); } catch { }
             // El desinstalador está dentro de la carpeta: se borra la carpeta cuando este proceso termine.
             string cmd = "/c ping -n 3 127.0.0.1 >nul & rmdir /s /q \"" + Dir + "\"";
