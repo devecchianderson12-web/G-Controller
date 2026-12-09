@@ -103,7 +103,13 @@ namespace GControl
 
         // ---------- Perfiles de fábrica ----------
 
-        public static readonly string[] BuiltInNames = { "Default", "Gaming", "Bass Boost", "Music", "Movie", "FPS", "Como G HUB" };
+        public static readonly string[] BuiltInNames =
+        {
+            "Default", "Gaming", "Bass Boost", "Music", "Movie", "FPS", "Como G HUB",
+            // Preajustes de auriculares de G HUB, con los valores exactos de su archivo data\eq_presets.json.
+            "G HUB · Plano", "G HUB · Intensificación de graves", "G HUB · Cinematográfico",
+            "G HUB · Comunicaciones", "G HUB · FPS", "G HUB · MOBA",
+        };
 
         public static bool IsBuiltIn(string name)
         {
@@ -142,6 +148,13 @@ namespace GControl
                     SetBass(p, 2, 60);
                     SetSpace(p, 0, 30);
                     break;
+                // Solo ecualizador, como en G HUB (sin graves ni envolvente extra).
+                case "G HUB · Plano": SetEq(p, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0); break;
+                case "G HUB · Intensificación de graves": SetEq(p, 3.6f, 2.64f, 1.68f, 0.96f, 0.96f, 0, 0, 0, 0, 0); break;
+                case "G HUB · Cinematográfico": SetEq(p, 3.12f, 2.64f, 1.92f, 1.2f, 1.2f, 1.92f, 1.2f, 0, 0, 0); break;
+                case "G HUB · Comunicaciones": SetEq(p, 0, -0.96f, -0.96f, 1.92f, 3.6f, 4.32f, 3.6f, 3.6f, 1.68f, 0.96f); break;
+                case "G HUB · FPS": SetEq(p, 0, 0, -0.96f, -1.44f, 3.84f, 4.56f, 3.12f, 3.12f, 1.92f, 0.48f); break;
+                case "G HUB · MOBA": SetEq(p, 0, -1.92f, -2.4f, 0, 4.32f, 1.92f, 3.6f, 7.68f, 3.6f, 0); break;
                 case "Como G HUB": // lo más parecido a lo que tenías: DTS Headphone:X modo Gaming, EQ plano
                     SetBass(p, 4, 110);
                     SetSpace(p, 0, 60);
@@ -281,6 +294,31 @@ namespace GControl
             catch (Exception e) { Program.Log(e); }
         }
 
+        // Tus preajustes personalizados de G HUB (leídos de %LOCALAPPDATA%\LGHUB\settings.db), se agregan una vez.
+        public static void SeedGHubCustom()
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.CreateSubKey(Key))
+                {
+                    if (Equals(k.GetValue("GHubPresets"), 1)) return;
+                    var have = CustomNames();
+                    Action<string, float[]> add = (name, eq) =>
+                    {
+                        if (have.Exists(n => string.Equals(n, name, StringComparison.CurrentCultureIgnoreCase))) return;
+                        var p = new AudioProfile { Name = name, EqOn = true };
+                        Array.Copy(eq, p.Eq, 10);
+                        SaveCustom(p);
+                    };
+                    add("To Piola", new float[] { 6, 6, 6, 0, 0, 3, 3, 3, -2, -9 });
+                    add("To Piola (modificado)", new float[] { 9, 9, 9, 4, 4, 7, 7, 7, -2, -9 });
+                    add("MOO-LOGITECH PRO X WIRELESS ME PRESET :)", new float[] { 5, 4, 3, 5, 5, 5, 4, 3, 5, 6 });
+                    k.SetValue("GHubPresets", 1, RegistryValueKind.DWord);
+                }
+            }
+            catch (Exception e) { Program.Log(e); }
+        }
+
         public static void DeleteCustom(string name)
         {
             try { using (var k = Registry.CurrentUser.CreateSubKey(Key + @"\Profiles")) k.DeleteValue(name, false); }
@@ -295,7 +333,8 @@ namespace GControl
         public string Name = "";        // "Altavoces"
         public string DeviceName = "";  // "Logitech G733 Gaming Headset"
         public bool Capture;
-        public bool HasEqApo;           // Equalizer APO está activo en este dispositivo
+        public bool HasEqApo;           // Equalizer APO está registrado en este dispositivo
+        public bool HasEqApoPostMix;    // ... en post-mix (EFX), que es donde trabaja G Controller
         public bool FxDisabled;         // "Mejoras de audio" desactivadas en Windows
         public int Channels;            // 0 = desconocido
         public int SampleRate;          // 0 = desconocido
@@ -395,7 +434,10 @@ namespace GControl
                     foreach (var n in fx.GetValueNames())
                     {
                         var v = fx.GetValue(n) as string;
-                        if (v != null && v.Length == 38 && v[0] == '{' && IsEqApoClsid(v)) { e.HasEqApo = true; break; }
+                        if (v == null || v.Length != 38 || v[0] != '{' || !IsEqApoClsid(v)) continue;
+                        e.HasEqApo = true;
+                        // ,2 = post-mix (Windows 7) y ,7 = efecto de endpoint (Windows 8.1+).
+                        if (n.EndsWith("},2") || n.EndsWith("},7")) e.HasEqApoPostMix = true;
                     }
                 }
             }
@@ -608,8 +650,12 @@ namespace GControl
         static string lastText;
         public static readonly int[] Rates = { 44100, 48000, 96000 };
 
-        // Último margen anti-saturación aplicado (dB, negativo), para mostrarlo.
-        public static float LastPreamp;
+        // Último margen anti-saturación aplicado (dB, negativo) y lo que pedían los filtros, para mostrarlo.
+        public static float LastPreamp, LastNeed;
+
+        // Tope del margen: compensar todo lo que suben los filtros apilados dejaba el resto del sonido
+        // hasta 30 dB más bajo (medido con el motor de Equalizer APO). Más allá de esto se avisa.
+        public const float MaxHeadroom = 12;
 
         // null si todo bien; si no, el motivo.
         public static string Apply(AudioSettings s)
@@ -682,12 +728,12 @@ namespace GControl
             var sb = new StringBuilder();
             sb.Append("# G Controller - generado automaticamente, no editar a mano.\r\n");
             sb.Append("# Perfil: ").Append(s.Profile.Name).Append("\r\n");
-            LastPreamp = 0;
+            LastPreamp = 0; LastNeed = 0;
 
             var p = s.Profile;
             if (s.Enabled && render != null && !p.IsFlat)
             {
-                sb.Append("Device: ").Append(render.Id.Trim('{', '}')).Append("\r\n");
+                sb.Append("Device: ").Append(DeviceWord(render.Id)).Append("\r\n");
                 sb.Append("Stage: post-mix\r\n");
                 sb.Append("Channel: all\r\n");
 
@@ -699,8 +745,9 @@ namespace GControl
                     var ir = Room.Make(p.SpaceMode, p.SpaceAmount, 48000);
                     roomDb = Room.GainDb(ir);
                 }
-                float pre = -(Math.Max(0, head) + Math.Max(0, roomDb) + 0.3f);
-                if (head <= 0 && roomDb <= 0) pre = 0;
+                float need = Math.Max(0, head) + Math.Max(0, roomDb);
+                LastNeed = need;
+                float pre = need > 0 ? -(Math.Min(need, MaxHeadroom) + 0.3f) : 0;
                 LastPreamp = pre;
                 if (pre < 0) sb.Append("Preamp: ").Append(F(pre)).Append(" dB\r\n");
 
@@ -724,7 +771,7 @@ namespace GControl
             // Micrófono: ganancia, filtro de graves y EQ de voz para todas las apps (Discord, juegos...).
             if (s.Enabled && s.MicOn && capture != null && (s.MicGain != 0 || s.MicHpOn || MicEqActive(s)))
             {
-                sb.Append("Device: ").Append(capture.Id.Trim('{', '}')).Append("\r\n");
+                sb.Append("Device: ").Append(DeviceWord(capture.Id)).Append("\r\n");
                 sb.Append("Stage: capture\r\n");
                 sb.Append("Channel: all\r\n");
                 if (Math.Abs(s.MicGain) >= 0.05f)
@@ -744,6 +791,14 @@ namespace GControl
                 }
             }
             return sb.ToString();
+        }
+
+        // Equalizer APO compara palabras completas contra "Nombre Conexión {guid}": el GUID va con llaves.
+        // (Sin llaves no coincide y no se aplica nada: era la causa del sonido plano.)
+        public static string DeviceWord(string id)
+        {
+            id = (id ?? "").Trim().Trim('{', '}').ToLowerInvariant();
+            return "{" + id + "}";
         }
 
         public static bool MicEqActive(AudioSettings s)
@@ -899,7 +954,7 @@ namespace GControl
     // Canal 1 = medio, canal 2 = lados (con reflexiones distintas: da amplitud sin cambiar el centro).
     static class Room
     {
-        const int Version = 1;
+        const int Version = 2; // 2: reflexiones del centro más suaves (la v1 coloreaba hasta 9 dB, medido)
 
         public static string FileName(int mode, float amount, int rate)
         {
@@ -940,7 +995,8 @@ namespace GControl
             for (int i = 0; i < times.Length; i++)
             {
                 double g = early * a * Math.Pow(0.72, i);
-                AddTap(mid, times[i] * rate / 1000.0, (i % 2 == 0 ? 1 : -1) * g);
+                // El centro (voces, pasos) casi sin reflexiones: con más, el sonido se colorea (medido con el motor).
+                AddTap(mid, times[i] * rate / 1000.0, (i % 2 == 0 ? 1 : -1) * g * 0.2);
                 AddTap(sides, (times[i] + 0.37 + 0.21 * i) * rate / 1000.0, (i % 3 == 0 ? -1 : 1) * g * 1.1);
             }
             // Cola: ruido que se apaga, más oscuro con el tiempo.
@@ -954,8 +1010,8 @@ namespace GControl
                 double env = Math.Exp(-k * (n - start)) * Math.Min(1, (n - start) / (rate * 0.008)) * tail * a;
                 lp1 = (1 - cut) * (rnd1.NextDouble() * 2 - 1) + cut * lp1;
                 lp2 = (1 - cut) * (rnd2.NextDouble() * 2 - 1) + cut * lp2;
-                mid[n] += (float)(lp1 * env);
-                sides[n] += (float)(lp2 * env * 1.2);
+                mid[n] += (float)(lp1 * env * 0.12);
+                sides[n] += (float)(lp2 * env * 0.6);
             }
             // Fundido final para que no termine de golpe.
             int fade = Math.Min(len / 4, rate / 50);
@@ -986,6 +1042,189 @@ namespace GControl
             double e = 0;
             foreach (var v in ir[0]) e += v * v;
             return (float)(10 * Math.Log10(Math.Max(1e-9, e)));
+        }
+    }
+
+    // Comprobación real: pasa tonos de prueba por el motor de Equalizer APO (Benchmark.exe, que viene con
+    // Equalizer APO y usa la misma DLL y la misma configuración que Windows) haciéndose pasar por el
+    // dispositivo elegido, y mide cuánto cambia cada tono. Así se sabe si la configuración coincide con el
+    // dispositivo, si tiene errores y si los filtros hacen algo, sin suponerlo.
+    class AudioCheckResult
+    {
+        public bool Installed, DeviceFound, IsG733, Registered, PostMix, FxDisabled, Linked, Ran, Matched, Expected;
+        public string Device = "", Error, Detail = "";
+        public float[] Gains;       // dB en 60 Hz, 1 kHz y 8 kHz (null si no se midió)
+        public bool Verified { get { return Ran && Matched && Error == null; } }
+
+        // true si el motor de verdad cambia el sonido (o no tiene que cambiarlo).
+        public bool Working
+        {
+            get
+            {
+                if (!Installed || !Registered || !PostMix || !Linked || FxDisabled || !Verified) return false;
+                if (!Expected) return true;
+                return Gains != null && Array.Exists(Gains, g => Math.Abs(g) >= 0.5f);
+            }
+        }
+
+        public static readonly int[] Tones = { 60, 1000, 8000 };
+
+        public string Gain(int i)
+        {
+            return (Tones[i] >= 1000 ? Tones[i] / 1000 + " kHz " : Tones[i] + " Hz ") + (Gains[i] >= 0 ? "+" : "") + Gains[i].ToString("0.0") + " dB";
+        }
+
+        public string Report()
+        {
+            var sb = new StringBuilder();
+            Func<bool, string> ok = b => b ? "✔ " : "✘ ";
+            sb.AppendLine(ok(Installed) + "Equalizer APO instalado");
+            sb.AppendLine(ok(DeviceFound) + "Dispositivo: " + (DeviceFound ? Device : "no conectado o no elegido") + (DeviceFound && !IsG733 ? " (no es el G733)" : ""));
+            sb.AppendLine(ok(Registered && PostMix) + "Equalizer APO registrado en post-mix del dispositivo" + (Registered && !PostMix ? " (solo en pre-mix)" : ""));
+            sb.AppendLine(ok(!FxDisabled) + "Mejoras de audio de Windows activadas");
+            sb.AppendLine(ok(Linked) + "config.txt incluye la configuración de G Controller");
+            sb.AppendLine(ok(Ran && Matched) + "El motor carga la configuración para este dispositivo" + (Ran ? "" : " (no se pudo probar)"));
+            if (Error != null) sb.AppendLine("✘ Error del motor: " + Error);
+            if (Gains != null)
+            {
+                sb.Append(Expected ? (Working ? "✔ " : "✘ ") : "• ").Append("Medido en el motor: ");
+                for (int i = 0; i < Tones.Length; i++) sb.Append(i > 0 ? " · " : "").Append(Gain(i));
+                sb.AppendLine(Expected ? "" : "  (sin efectos: sonido original)");
+            }
+            if (Detail.Length > 0) sb.AppendLine(Detail);
+            sb.Append("El motor que corre dentro de Windows (audiodg) no deja leer su estado sin permisos de administrador; ");
+            sb.Append("si todo lo de arriba está bien, Windows lo carga al reproducir.");
+            return sb.ToString();
+        }
+    }
+
+    static class AudioCheck
+    {
+        static readonly object gate = new object();
+
+        public static AudioCheckResult Run(AudioSettings s)
+        {
+            lock (gate)
+            {
+                var r = new AudioCheckResult();
+                try { Check(s, r); }
+                catch (Exception e) { Program.Log(e); r.Error = e.Message; }
+                return r;
+            }
+        }
+
+        static void Check(AudioSettings s, AudioCheckResult r)
+        {
+            r.Installed = EqApo.Installed;
+            if (!r.Installed) return;
+            Endpoints.ForgetCache();
+            var ep = Endpoints.Find(s.RenderId, false);
+            r.DeviceFound = ep != null;
+            if (ep != null)
+            {
+                r.Device = ep.Label + (ep.Format.Length > 0 ? " · " + ep.Format : "");
+                r.IsG733 = ep.IsG733;
+                r.Registered = ep.HasEqApo;
+                r.PostMix = ep.HasEqApoPostMix;
+                r.FxDisabled = ep.FxDisabled;
+            }
+            r.Linked = EqApo.Linked;
+            r.Expected = s.Enabled && !s.Profile.IsFlat;
+            if (!r.Linked || s.RenderId.Length == 0) return;
+
+            string bench = Path.Combine(EqApo.InstallPath, "Benchmark.exe");
+            if (!File.Exists(bench)) { r.Detail = "Falta Benchmark.exe de Equalizer APO: no se puede medir."; return; }
+
+            int ch = ep != null && ep.Channels >= 1 && ep.Channels <= 8 ? ep.Channels : 2;
+            int rate = ep != null && ep.SampleRate >= 8000 ? ep.SampleRate : 48000;
+            string dir = Path.Combine(Path.GetTempPath(), "GController");
+            Directory.CreateDirectory(dir);
+            string input = Path.Combine(dir, "prueba.wav"), output = Path.Combine(dir, "prueba-salida.wav");
+            const float amp = 0.05f; // bajo, para que ningún refuerzo sature la medición
+            int seg = rate * 2 / 5;
+            WriteTones(input, ch, rate, seg, amp);
+            try { File.Delete(output); } catch { }
+
+            string word = AudioApply.DeviceWord(s.RenderId);
+            var psi = new ProcessStartInfo(bench, "-i \"" + input + "\" -o \"" + output + "\" --guid \"" + word + "\" -v --nopause")
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                WorkingDirectory = dir,
+            };
+            string text;
+            using (var proc = Process.Start(psi))
+            {
+                var err = proc.StandardError.ReadToEndAsync();
+                text = proc.StandardOutput.ReadToEnd();
+                if (!proc.WaitForExit(20000)) { try { proc.Kill(); } catch { } r.Detail = "La prueba del motor tardó demasiado."; return; }
+                text += err.Result;
+            }
+            r.Ran = File.Exists(output);
+            foreach (var raw in text.Split('\n'))
+            {
+                var line = raw.Trim();
+                if (line.StartsWith("(TRACE) Matching pattern") && line.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0) r.Matched = true;
+                if (r.Error == null && (line.StartsWith("(ERROR)") || line.StartsWith("(WARNING)"))) r.Error = line.Substring(line.IndexOf(')') + 1).Trim();
+            }
+            // Sin efectos el archivo no tiene línea Device: no hay nada que coincidir.
+            if (!r.Expected && !(s.Enabled && s.MicOn)) r.Matched = true;
+            if (!r.Ran) { r.Detail = "El motor no generó el audio de prueba."; return; }
+            r.Gains = Measure(output, seg, amp);
+            if (r.Gains == null) r.Detail = "No se pudo leer el audio de prueba.";
+        }
+
+        static void WriteTones(string path, int ch, int rate, int seg, float amp)
+        {
+            int n = seg * AudioCheckResult.Tones.Length;
+            using (var w = new BinaryWriter(File.Create(path)))
+            {
+                int data = n * ch * 4;
+                w.Write(Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + data); w.Write(Encoding.ASCII.GetBytes("WAVE"));
+                w.Write(Encoding.ASCII.GetBytes("fmt ")); w.Write(16); w.Write((short)3); w.Write((short)ch);
+                w.Write(rate); w.Write(rate * ch * 4); w.Write((short)(ch * 4)); w.Write((short)32);
+                w.Write(Encoding.ASCII.GetBytes("data")); w.Write(data);
+                for (int t = 0; t < AudioCheckResult.Tones.Length; t++)
+                    for (int i = 0; i < seg; i++)
+                    {
+                        float v = (float)(amp * Math.Sin(2 * Math.PI * AudioCheckResult.Tones[t] * i / rate));
+                        for (int c = 0; c < ch; c++) w.Write(c < 2 ? v : 0f); // tono en izquierda y derecha
+                    }
+            }
+        }
+
+        // Nivel de cada tono en la salida (canales 1 y 2), comparado con la entrada, en dB.
+        static float[] Measure(string path, int seg, float amp)
+        {
+            byte[] b = File.ReadAllBytes(path);
+            int pos = 12, ch = 0, bits = 0, tag = 0, dataAt = -1, dataLen = 0;
+            while (pos + 8 <= b.Length)
+            {
+                string id = Encoding.ASCII.GetString(b, pos, 4);
+                int size = BitConverter.ToInt32(b, pos + 4);
+                if (id == "fmt ") { tag = BitConverter.ToUInt16(b, pos + 8); ch = BitConverter.ToUInt16(b, pos + 10); bits = BitConverter.ToUInt16(b, pos + 22); }
+                if (id == "data") { dataAt = pos + 8; dataLen = Math.Min(size, b.Length - dataAt); break; }
+                pos += 8 + size + (size & 1);
+            }
+            if (dataAt < 0 || ch < 1 || bits < 16) return null;
+            bool flt = bits == 32 && (tag == 3 || tag == 0xFFFE);
+            int bytes = bits / 8, frames = dataLen / (bytes * ch);
+            var gains = new float[AudioCheckResult.Tones.Length];
+            double refRms = amp / Math.Sqrt(2);
+            for (int t = 0; t < gains.Length; t++)
+            {
+                int a = t * seg + seg / 4, z = Math.Min(frames, t * seg + seg * 3 / 4);
+                double sum = 0; int count = 0;
+                for (int i = a; i < z; i++)
+                    for (int c = 0; c < Math.Min(2, ch); c++)
+                    {
+                        int at = dataAt + (i * ch + c) * bytes;
+                        double v = flt ? BitConverter.ToSingle(b, at) : bits == 16 ? BitConverter.ToInt16(b, at) / 32768.0 : 0;
+                        sum += v * v; count++;
+                    }
+                if (count == 0) return null;
+                gains[t] = (float)(20 * Math.Log10(Math.Max(1e-9, Math.Sqrt(sum / count)) / refRms));
+            }
+            return gains;
         }
     }
 

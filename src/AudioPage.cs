@@ -29,6 +29,7 @@ namespace GControl
                 if (aud.CaptureId.Length == 0) { var d = Endpoints.Default(true); if (d != null) aud.CaptureId = d.Id; }
             }
             catch (Exception e) { Program.Log(e); }
+            AudioSettings.SeedGHubCustom();
             audioPage.AutoScroll = true;
             audioPage.Resize += (s, e) => CenterAudio();
             audioTimer.Tick += (s, e) => { audioTimer.Stop(); FlushAudio(); };
@@ -50,14 +51,24 @@ namespace GControl
             Bg(() =>
             {
                 string err;
+                AudioCheckResult check;
                 lock (audioLock)
                 {
                     if (seq != audioSeq) return;
                     err = AudioApply.Apply(snap);
+                    // Comprobar con el motor real lo que quedó escrito (no alcanza con "conectado").
+                    check = seq == audioSeq ? AudioCheck.Run(snap) : null;
                 }
-                Ui(() => { audioError = err; if (audioChanged != null) audioChanged(); });
+                Ui(() =>
+                {
+                    audioError = err;
+                    if (check != null) audioCheck = check;
+                    if (audioChanged != null) audioChanged();
+                });
             });
         }
+
+        AudioCheckResult audioCheck; // última comprobación con el motor (null = todavía no)
 
         void CenterAudio()
         {
@@ -87,7 +98,8 @@ namespace GControl
             if (parts.Count == 0) return "Sin efectos: sonido original.";
             string s = "Activo: " + string.Join("  ·  ", parts.ToArray());
             float peak = Response.PeakDb(p);
-            if (peak > 0) s += "  ·  Anti-saturación −" + (peak + 0.3f).ToString("0.#") + " dB";
+            if (peak > AudioApply.MaxHeadroom) s += "  ·  Anti-saturación −" + (AudioApply.MaxHeadroom + 0.3f).ToString("0.#") + " dB (máx.; con tanto refuerzo puede saturar)";
+            else if (peak > 0) s += "  ·  Anti-saturación −" + (peak + 0.3f).ToString("0.#") + " dB";
             return s;
         }
 
@@ -141,6 +153,30 @@ namespace GControl
             btnB.Click += (s, e) => { if (actB != null) actB(); };
 
             Action updateStatus = null;
+            // Diagnóstico completo: vuelve a escribir, prueba con el motor y muestra cada punto.
+            Action runDiagnosis = () =>
+            {
+                btnA.Enabled = btnB.Enabled = false;
+                stateText.Text = "Comprobando con el motor de Equalizer APO…";
+                stateText.ForeColor = Theme.Dim;
+                var snap = aud.Clone();
+                Bg(() =>
+                {
+                    AudioApply.Invalidate();
+                    string err;
+                    AudioCheckResult check;
+                    lock (audioLock) { err = AudioApply.Apply(snap); check = AudioCheck.Run(snap); }
+                    Ui(() =>
+                    {
+                        audioError = err;
+                        audioCheck = check;
+                        if (!stateText.IsDisposed) { btnA.Enabled = btnB.Enabled = true; updateStatus(); }
+                        string report = check.Report();
+                        if (err != null) report = "✘ Último error: " + err + "\r\n" + report;
+                        MessageBox.Show(this, report, "Diagnóstico de audio");
+                    });
+                });
+            };
             Action<bool> link = on =>
             {
                 btnA.Enabled = btnB.Enabled = false;
@@ -170,9 +206,11 @@ namespace GControl
                     text = "Falta el motor de audio. G Controller procesa el sonido de todo Windows con Equalizer APO (gratis, código abierto). Instalalo una vez, marcá tu G733 (salida y micrófono) en su selector y reiniciá la PC.";
                     col = Warn; a = "Descargar Equalizer APO"; actA = () => OpenShell(EqApo.DownloadUrl); b = "Comprobar de nuevo"; actB = recheck;
                 }
-                else if (render != null && !render.HasEqApo)
+                else if (render != null && !render.HasEqApoPostMix)
                 {
-                    text = "Equalizer APO no está activo en «" + render.Label + "». Abrí el selector, marcá este dispositivo (y su micrófono) y reiniciá la PC.";
+                    text = render.HasEqApo
+                        ? "Equalizer APO está en «" + render.Label + "» solo en pre-mix y G Controller trabaja en post-mix. Abrí el selector, volvé a marcar el dispositivo y reiniciá la PC."
+                        : "Equalizer APO no está activo en «" + render.Label + "». Abrí el selector, marcá este dispositivo (y su micrófono) y reiniciá la PC.";
                     col = Warn; a = "Abrir selector"; actA = () => { var ds = EqApo.DeviceSelector; if (ds != null) OpenShell(ds); }; b = "Comprobar de nuevo"; actB = recheck;
                 }
                 else if (!EqApo.Linked)
@@ -186,12 +224,40 @@ namespace GControl
                 }
                 else
                 {
-                    col = Good;
-                    text = render == null
-                        ? "Motor listo. El dispositivo elegido está desconectado: los ajustes se aplican solos al conectarlo."
-                        : "Motor activo en " + render.Label + (render.Format.Length > 0 ? " · " + render.Format : "") + ".";
+                    // Solo se dice que funciona si la prueba con el motor real lo confirma.
+                    var c = audioCheck;
+                    if (render == null)
+                    {
+                        col = Warn;
+                        text = "El dispositivo elegido está desconectado: no se puede comprobar. Los ajustes se aplican solos al conectarlo.";
+                    }
+                    else if (c == null)
+                    {
+                        col = Theme.Dim;
+                        text = "Comprobando con el motor de Equalizer APO…";
+                    }
+                    else if (c.Working)
+                    {
+                        col = Good;
+                        if (c.Expected && c.Gains != null)
+                        {
+                            text = "Verificado: el motor procesa «" + render.Label + "». Medido: ";
+                            for (int i = 0; i < c.Gains.Length; i++) text += (i > 0 ? " · " : "") + c.Gain(i);
+                            text += ".";
+                        }
+                        else text = "Verificado: el motor carga la configuración de «" + render.Label + "». Sin efectos: sonido original.";
+                    }
+                    else
+                    {
+                        col = Bad;
+                        text = c.Error != null ? "Error del motor de Equalizer APO: " + c.Error
+                             : !c.Ran ? "No se pudo probar el motor. " + c.Detail
+                             : !c.Matched ? "Equalizer APO no toma la configuración para «" + render.Label + "»: el sonido no se procesa."
+                             : "La configuración carga pero los filtros no cambian el sonido (medido).";
+                    }
                     if (render != null && render.FxDisabled) { text += " Las mejoras de audio de Windows están desactivadas en este dispositivo: activalas en Configuración › Sonido."; col = Warn; }
                     if (EqApo.OtherConfig) { text += " Ojo: config.txt de Equalizer APO tiene otros filtros (Peace u otro programa) que se suman a estos."; col = Warn; }
+                    a = "Diagnóstico"; actA = () => runDiagnosis();
                     b = "Desconectar"; actB = () => link(false);
                 }
                 stateText.Text = text;
@@ -326,6 +392,13 @@ namespace GControl
             profCard.Controls.Add(save);
             profCard.Controls.Add(dup);
             root.Controls.Add(new Label { Text = "Clic derecho en un perfil propio para borrarlo.", ForeColor = Theme.Dim, AutoSize = true, Location = new Point(lx, 602), BackColor = Theme.Back, Font = Theme.Ui(8f) });
+
+            // Acústica, como en G HUB: volumen del sistema y del micrófono (los mismos controles que Windows).
+            Action noop = () => { };
+            refreshers.Add(AudioRow(root, lx, 632, lw, "Volumen del sistema", 0, 100, 1, v => ((int)v).ToString(),
+                () => Math.Max(0, Audio.SpeakerLevel()), v => { if (!loading) Audio.SetSpeakerLevel((int)v); }, null, null, noop, false));
+            refreshers.Add(AudioRow(root, lx, 690, lw, "Micrófono", 0, 100, 1, v => ((int)v).ToString(),
+                () => Math.Max(0, Audio.MicLevel()), v => { if (!loading) Audio.SetMicLevel((int)v); }, null, null, noop, false));
 
             // ----- Derecha -----
             int x = 290, w = W - 36 - x;

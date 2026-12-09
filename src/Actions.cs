@@ -136,6 +136,41 @@ namespace GControl
             catch { return false; }
         }
 
+        // Volumen del sistema (salida por defecto, 0..100), como el de G HUB y Windows.
+        static IAudioEndpointVolume Speaker()
+        {
+            var en = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+            IMMDevice dev;
+            if (en.GetDefaultAudioEndpoint(0, 0, out dev) != 0 || dev == null) return null; // reproducción, consola
+            var iid = typeof(IAudioEndpointVolume).GUID;
+            object o;
+            if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) != 0) return null;
+            return (IAudioEndpointVolume)o;
+        }
+
+        public static int SpeakerLevel()
+        {
+            try
+            {
+                var v = Speaker();
+                float f;
+                if (v == null || v.GetMasterVolumeLevelScalar(out f) != 0) return -1;
+                return (int)Math.Round(f * 100);
+            }
+            catch { return -1; }
+        }
+
+        public static bool SetSpeakerLevel(int level)
+        {
+            try
+            {
+                var v = Speaker();
+                var ctx = Guid.Empty;
+                return v != null && v.SetMasterVolumeLevelScalar(Math.Max(0, Math.Min(100, level)) / 100f, ref ctx) == 0;
+            }
+            catch { return false; }
+        }
+
         public static bool? MicMuted()
         {
             try

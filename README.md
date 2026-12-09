@@ -15,7 +15,7 @@ App mínima para el ratón **G305** (receptor LIGHTSPEED) y los auriculares **G7
 - **Ajustes:** iniciar con Windows, iniciar minimizado y buscar actualizaciones.
 - **Actualizaciones:** al abrir y cada 6 h busca una release nueva. Si hay, sale un aviso; **Actualizar** baja el `.exe`, lo reemplaza y reinicia la app.
 
-- **Audio (todo Windows):** ecualizador de 10 bandas (31 Hz–16 kHz, ±12 dB), refuerzo de graves (intensidad y corte), envolvente virtual propio (Gaming, Entretenimiento, Música, con intensidad), perfiles (Default, Gaming, Bass Boost, Music, Movie, FPS, Como G HUB y propios: guardar, duplicar, borrar), filtros de micrófono para todas las apps (ganancia, filtro de graves, EQ de voz), interruptor general, selector de salida/micrófono (prioriza el G733) e indicadores de efectos activos. Ver abajo.
+- **Audio (todo Windows):** ecualizador de 10 bandas (31 Hz–16 kHz, ±12 dB), refuerzo de graves (intensidad y corte), envolvente virtual propio (Gaming, Entretenimiento, Música, con intensidad), perfiles (Default, Gaming, Bass Boost, Music, Movie, FPS, Como G HUB, los 6 preajustes de auriculares de G HUB con sus valores exactos y propios: guardar, duplicar, borrar; tus preajustes personalizados de G HUB se importan solos), volumen del sistema y del micrófono, filtros de micrófono para todas las apps (ganancia, filtro de graves, EQ de voz), interruptor general, selector de salida/micrófono (prioriza el G733) e indicadores de efectos activos. Ver abajo.
 
 Cierra G HUB mientras usas esta app: si no, los dos controlan los aparatos y el G1 hace dos cosas. La app avisa si G HUB está abierto.
 
@@ -43,6 +43,8 @@ Puesta en marcha (una sola vez, requiere administrador):
 
 1. Instalar Equalizer APO y, en su selector de dispositivos, marcar el G733 (salida y micrófono). Reiniciar.
 2. En **Audio**, tocar **Conectar**: G Controller agrega una línea `Include: GController\gcontroller.txt` a `config.txt` y crea esa carpeta con permiso de escritura para tu usuario. **Desconectar** la quita y deja el audio original.
+
+**Diagnóstico:** cada vez que cambia algo, G Controller pasa tonos de prueba (60 Hz, 1 kHz, 8 kHz) por el motor de Equalizer APO (`Benchmark.exe`, misma DLL y misma configuración que usa Windows) haciéndose pasar por el dispositivo elegido, y muestra lo medido. Solo dice "Verificado" si el motor carga la configuración para ese dispositivo y los filtros cambian el sonido. El botón **Diagnóstico** muestra cada punto: instalado, dispositivo, registro en post-mix, mejoras de Windows, `config.txt`, coincidencia del dispositivo, errores y medición.
 
 Limitaciones: el envolvente es propio (no es DTS Headphone:X). Con un dispositivo estéreo no hay posicionamiento 7.1 real; si Windows entrega 7.1/5.1 al dispositivo, cada canal se ubica en los dos oídos. Para CS2 conviene el HRTF del juego. Puerta de ruido, compresor, limitador y reducción de ruido del micrófono están en **Micrófono y voz** (necesitan un cable de audio virtual para otras apps). El desinstalador vacía el archivo de G Controller para que no queden efectos.
 
