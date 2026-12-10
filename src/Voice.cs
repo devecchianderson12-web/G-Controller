@@ -88,7 +88,8 @@ namespace GControl
             return v;
         }
 
-        // Preajustes de fábrica (valores propios, pensados para voz hablada).
+        // Preajustes de fábrica: los Blue VO!CE del G733 con los valores exactos de G HUB (device_presets.json):
+        // EQ (frecuencia y ganancia de cada banda), eliminador de ruido, reducción, expansor, siseo, compresor y limitador.
         public static readonly string[] BuiltInNames =
         {
             "Radio AM", "Broadcaster 1", "Broadcaster 2", "Emisora FM",
@@ -102,20 +103,32 @@ namespace GControl
             v.EqOn = v.HpOn = v.GateOn = v.CompOn = true;
             v.NrOn = v.DeessOn = false;
             v.EqFreq = new float[] { 160, 900, 4550 };
+            v.CompRatio = 4;
             switch (name)
             {
-                case "Radio AM": v.HpHz = 300; Eq(v, -15, 8, -12); v.GateDb = -50; v.CompDb = -30; v.LimitDb = 6; break;
-                case "Broadcaster 1": v.HpHz = 80; Eq(v, 4, -2, 3); v.GateDb = -52; v.CompDb = -24; v.LimitDb = 4; v.DeessOn = true; v.DeessRatio = 6; break;
-                case "Broadcaster 2": v.HpHz = 100; Eq(v, 6, -3, 5); v.GateDb = -50; v.CompDb = -28; v.LimitDb = 6; v.DeessOn = true; v.DeessRatio = 8; break;
-                case "Emisora FM": v.HpHz = 70; Eq(v, 5, -1, 4); v.GateDb = -54; v.CompDb = -30; v.LimitDb = 6; v.DeessOn = true; v.DeessRatio = 5; break;
-                case "Voz alta - Fuerte": v.HpHz = 140; Eq(v, -4, 2, 4); v.GateDb = -45; v.CompDb = -30; v.LimitDb = 8; break;
-                case "Voz alta - Suave": v.HpHz = 120; Eq(v, -2, 1, 2); v.GateDb = -55; v.CompDb = -18; v.LimitDb = 2; break;
-                case "Voz baja - Fuerte": v.HpHz = 60; Eq(v, 6, -2, 3); v.GateDb = -45; v.CompDb = -30; v.LimitDb = 8; break;
-                case "Voz baja - Suave": v.HpHz = 50; Eq(v, 3, -1, 1); v.GateDb = -55; v.CompDb = -18; v.LimitDb = 2; break;
+                //                         EQ: frecuencias y ganancias      eliminador  reducción  expansor        siseo           compresor     limitador
+                case "Radio AM":          G(v, 310, 1000, 5000, -6, 15, -15, 250, -12, true, -24, false, 4, -20, 20, 14); break;
+                case "Broadcaster 1":     G(v, 160, 900, 4550, 11, -5, 12,     61, -16, true, -35, true, 3,  -4, 3, 13); break;
+                case "Broadcaster 2":     G(v, 180, 720, 6000, 13, 0.7f, 11,   64, -18, true, -48, true, 4,  -6, 3, 11); break;
+                case "Emisora FM":        G(v, 160, 410, 5000, 11.1f, -4, 9.9f, 75, -12, false, -48, false, 4, -9, 12, 12); break;
+                case "Voz alta - Fuerte": G(v, 220, 600, 7000, 12.1f, -5, 11.6f, 70, -18, true, -30, true, 4, -18, 3, 12); break;
+                case "Voz alta - Suave":  G(v, 220, 600, 5000, 9, -9, 10,      90, -18, true, -35, true, 3, -20, 3, 17); break;
+                case "Voz baja - Fuerte": G(v, 140, 400, 3550, 12, -4, 10,     61, -18, true, -33, true, 3, -14, 3, 13); break;
+                case "Voz baja - Suave":  G(v, 180, 750, 4000, 9, -4, 8,       65, -17, true, -38, false, 3, -9, 3, 15.6f); break;
                 // Tu preajuste Blue VO!CE de G HUB llevado a este motor (aproximado).
                 case "DonOBO (de G HUB)": v.HpHz = 20; Eq(v, 6, -15, 1); v.GateDb = -45; v.NrOn = true; v.NrDb = -20; v.DeessOn = true; v.DeessRatio = 20; v.CompDb = -24; v.CompRatio = 10; v.LimitDb = 1; break;
             }
             return v;
+        }
+
+        static void G(VoiceSettings v, float f0, float f1, float f2, float g0, float g1, float g2, float hp, float nr,
+            bool gate, float gateDb, bool deess, float deessRatio, float compDb, float compRatio, float limit)
+        {
+            v.EqFreq = new[] { f0, f1, f2 }; v.EqGain = new[] { g0, g1, g2 };
+            v.HpHz = hp; v.NrOn = true; v.NrDb = nr;
+            v.GateOn = gate; v.GateDb = gateDb;
+            v.DeessOn = deess; v.DeessRatio = deessRatio;
+            v.CompDb = compDb; v.CompRatio = compRatio; v.LimitDb = limit;
         }
 
         static void Eq(VoiceSettings v, float lo, float mid, float hi) { v.EqGain = new[] { lo, mid, hi }; }

@@ -107,17 +107,25 @@ namespace GControl
             Action fillPresets = null;
             fillPresets = () =>
             {
+                var gone = new Control[presets.Controls.Count];
+                presets.Controls.CopyTo(gone, 0);
                 presets.Controls.Clear();
-                int py = 0;
+                foreach (var c in gone) c.Dispose();
+                int py = 0, rw = presets.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
+                Func<string, PresetRow> presetRow = n =>
+                {
+                    var r = new PresetRow { Text = n, Selected = n == presetName, Location = new Point(0, py) };
+                    r.Fit(rw);
+                    presets.Controls.Add(r);
+                    py += r.Height + 2;
+                    return r;
+                };
                 presets.Controls.Add(new Label { Text = "De fábrica", Font = Theme.Bold(9.5f), ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, py), BackColor = Theme.Card });
                 py += 24;
                 foreach (var n in VoiceSettings.BuiltInNames)
                 {
                     string name = n;
-                    var l = PresetLabel(name, py);
-                    l.Click += (s, e) => apply(name, () => VoiceSettings.BuiltIn(name, voice));
-                    presets.Controls.Add(l);
-                    py += 24;
+                    presetRow(name).Click += (s, e) => { apply(name, () => VoiceSettings.BuiltIn(name, voice)); BeginInvoke(fillPresets); };
                 }
                 py += 8;
                 presets.Controls.Add(new Label { Text = "Personalizados", Font = Theme.Bold(9.5f), ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, py), BackColor = Theme.Card });
@@ -125,14 +133,11 @@ namespace GControl
                 foreach (var n in VoiceSettings.CustomNames())
                 {
                     string name = n;
-                    var l = PresetLabel(name, py);
-                    l.ForeColor = Theme.Accent;
-                    l.Click += (s, e) => apply(name, () => VoiceSettings.LoadCustom(name, voice));
+                    var l = presetRow(name);
+                    l.Click += (s, e) => { apply(name, () => VoiceSettings.LoadCustom(name, voice)); BeginInvoke(fillPresets); };
                     var menu = new ContextMenuStrip();
                     menu.Items.Add("Borrar", null, (s, e) => { VoiceSettings.DeleteCustom(name); fillPresets(); });
                     l.ContextMenuStrip = menu;
-                    presets.Controls.Add(l);
-                    py += 24;
                 }
             };
             fillPresets();
@@ -349,10 +354,6 @@ namespace GControl
             return l;
         }
 
-        static Label PresetLabel(string text, int y)
-        {
-            return new Label { Text = text, ForeColor = Theme.Dim, AutoSize = true, Location = new Point(0, y), Cursor = Cursors.Hand, BackColor = Theme.Card };
-        }
     }
 
     // Botón redondo de grabar / parar / reproducir.

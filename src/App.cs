@@ -11,7 +11,7 @@ namespace GControl
 {
     static class Program
     {
-        public const string Version = "1.6.1";
+        public const string Version = "1.6.2";
 
         // true si la app se reabrió sola tras un fallo: arranca oculta en la bandeja.
         public static bool Restarted;

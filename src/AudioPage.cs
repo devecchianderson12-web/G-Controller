@@ -292,11 +292,16 @@ namespace GControl
             refreshers.Add(deviceText);
             root.Controls.Add(deviceBtn);
 
+            // Lista completa como en G HUB: sin cuadro con barras, la tarjeta crece y la página entera es la que se desplaza.
             var profCard = new CardPanel { Location = new Point(lx, 216), Size = new Size(lw, 380) };
             root.Controls.Add(profCard);
             profCard.Controls.Add(new Label { Text = "Perfiles", Font = Theme.Bold(12f), ForeColor = Theme.Text, AutoSize = true, Location = new Point(14, 10), BackColor = Theme.Card });
-            var list = new Panel { Location = new Point(14, 42), Size = new Size(lw - 20, 380 - 42 - 56), BackColor = Theme.Card, AutoScroll = true };
+            var list = new Panel { Location = new Point(6, 42), Size = new Size(lw - 12, 10), BackColor = Theme.Card };
             profCard.Controls.Add(list);
+            // Lo que va debajo de la tarjeta (aviso y volúmenes) se acomoda según el largo de la lista.
+            var below = new Panel { Location = new Point(lx - 6, 600), Size = new Size(lw + 12, 150), BackColor = Theme.Back };
+            root.Controls.Add(below);
+            FlatButton save = null, dup = null;
             Action fillProfiles = null;
             Action refreshAll = () =>
             {
@@ -312,7 +317,7 @@ namespace GControl
                 aud.Dirty = false;
                 refreshAll();
                 ApplyAudio();
-                fillProfiles();
+                BeginInvoke(fillProfiles); // después del clic: la fila que se tocó se reemplaza
             };
             fillProfiles = () =>
             {
@@ -320,34 +325,47 @@ namespace GControl
                 list.Controls.CopyTo(gone, 0);
                 list.Controls.Clear();
                 foreach (var c in gone) c.Dispose();
-                int py = 0;
-                Func<string, Label> item = n =>
+                int py = 0, rw = list.Width;
+                Func<string, string, PresetRow> item = (n, shown) =>
                 {
-                    bool cur = string.Equals(n, aud.Profile.Name, StringComparison.CurrentCultureIgnoreCase);
-                    var l = PresetLabel(n, py);
-                    l.ForeColor = cur ? Theme.Accent : Theme.Text;
-                    if (cur) l.Font = Theme.Bold(9.5f);
+                    var l = new PresetRow { Text = shown, Selected = string.Equals(n, aud.Profile.Name, StringComparison.CurrentCultureIgnoreCase), Location = new Point(0, py) };
+                    l.Fit(rw);
                     list.Controls.Add(l);
-                    py += 24;
+                    py += l.Height + 2;
                     return l;
                 };
-                list.Controls.Add(new Label { Text = "DE FÁBRICA", Font = Theme.Bold(8f), ForeColor = Theme.Dim, AutoSize = true, Location = new Point(0, py), BackColor = Theme.Card });
-                py += 20;
+                Action<string> header = t =>
+                {
+                    py += py > 0 ? 10 : 0;
+                    list.Controls.Add(new Label { Text = t, Font = Theme.Bold(8f), ForeColor = Theme.Dim, AutoSize = true, Location = new Point(8, py), BackColor = Theme.Card });
+                    py += 20;
+                };
+                const string ghub = "G HUB · ";
+                header("G CONTROLLER");
                 foreach (var n in AudioProfile.BuiltInNames)
                 {
+                    if (n.StartsWith(ghub)) continue;
                     string name = n;
-                    item(name).Click += (s, e) => choose(AudioProfile.BuiltIn(name));
+                    item(name, name).Click += (s, e) => choose(AudioProfile.BuiltIn(name));
                 }
-                py += 8;
-                list.Controls.Add(new Label { Text = "PROPIOS", Font = Theme.Bold(8f), ForeColor = Theme.Dim, AutoSize = true, Location = new Point(0, py), BackColor = Theme.Card });
-                py += 20;
+                header("PREAJUSTES DE G HUB");
+                foreach (var n in AudioProfile.BuiltInNames)
+                {
+                    if (!n.StartsWith(ghub)) continue;
+                    string name = n;
+                    item(name, name.Substring(ghub.Length)).Click += (s, e) => choose(AudioProfile.BuiltIn(name));
+                }
+                header("PERSONALIZADOS");
                 var custom = AudioSettings.CustomNames();
                 if (custom.Count == 0)
-                    list.Controls.Add(new Label { Text = "Guardá o duplicá uno.", ForeColor = Theme.Dim, AutoSize = true, Location = new Point(0, py), BackColor = Theme.Card, Font = Theme.Ui(8.5f) });
+                {
+                    list.Controls.Add(new Label { Text = "Guardá o duplicá uno.", ForeColor = Theme.Dim, AutoSize = true, Location = new Point(8, py), BackColor = Theme.Card, Font = Theme.Ui(8.5f) });
+                    py += 22;
+                }
                 foreach (var n in custom)
                 {
                     string name = n;
-                    var l = item(name);
+                    var l = item(name, name);
                     l.Click += (s, e) => choose(AudioSettings.LoadCustom(name));
                     var menu = new ContextMenuStrip();
                     menu.Items.Add("Borrar", null, (s, e) =>
@@ -359,6 +377,14 @@ namespace GControl
                     });
                     l.ContextMenuStrip = menu;
                 }
+                // Acomodar alturas: lista completa, botones al pie, y lo de abajo a continuación.
+                list.Height = Math.Max(10, py);
+                int by = list.Bottom + 12;
+                save.Top = dup.Top = by;
+                profCard.Height = by + 32 + 14;
+                below.Top = profCard.Bottom + 6;
+                root.Height = Math.Max(820, below.Bottom + 16);
+                profCard.Invalidate();
             };
             // Pide un nombre válido (no puede pisar uno de fábrica).
             Func<string, string> askName = def =>
@@ -381,8 +407,8 @@ namespace GControl
                 title.Text = ProfileTitle();
                 fillProfiles();
             };
-            var save = new FlatButton { Text = "GUARDAR", Filled = true, Size = new Size((lw - 28 - 8) / 2, 32), Location = new Point(14, 380 - 46) };
-            var dup = new FlatButton { Text = "DUPLICAR", Size = new Size((lw - 28 - 8) / 2, 32), Location = new Point(14 + (lw - 28 - 8) / 2 + 8, 380 - 46) };
+            save = new FlatButton { Text = "GUARDAR", Filled = true, Size = new Size((lw - 28 - 8) / 2, 32), Location = new Point(14, 380 - 46) };
+            dup = new FlatButton { Text = "DUPLICAR", Size = new Size((lw - 28 - 8) / 2, 32), Location = new Point(14 + (lw - 28 - 8) / 2 + 8, 380 - 46) };
             save.Click += (s, e) =>
             {
                 if (AudioProfile.IsBuiltIn(aud.Profile.Name)) saveAs(askName(""));
@@ -391,13 +417,13 @@ namespace GControl
             dup.Click += (s, e) => saveAs(askName(aud.Profile.Name + " (copia)"));
             profCard.Controls.Add(save);
             profCard.Controls.Add(dup);
-            root.Controls.Add(new Label { Text = "Clic derecho en un perfil propio para borrarlo.", ForeColor = Theme.Dim, AutoSize = true, Location = new Point(lx, 602), BackColor = Theme.Back, Font = Theme.Ui(8f) });
+            below.Controls.Add(new Label { Text = "Clic derecho en un perfil personalizado para borrarlo.", ForeColor = Theme.Dim, AutoSize = false, Size = new Size(lw, 30), Location = new Point(6, 0), BackColor = Theme.Back, Font = Theme.Ui(8f) });
 
             // Acústica, como en G HUB: volumen del sistema y del micrófono (los mismos controles que Windows).
             Action noop = () => { };
-            refreshers.Add(AudioRow(root, lx, 632, lw, "Volumen del sistema", 0, 100, 1, v => ((int)v).ToString(),
+            refreshers.Add(AudioRow(below, 6, 36, lw, "Volumen del sistema", 0, 100, 1, v => ((int)v).ToString(),
                 () => Math.Max(0, Audio.SpeakerLevel()), v => { if (!loading) Audio.SetSpeakerLevel((int)v); }, null, null, noop, false));
-            refreshers.Add(AudioRow(root, lx, 690, lw, "Micrófono", 0, 100, 1, v => ((int)v).ToString(),
+            refreshers.Add(AudioRow(below, 6, 94, lw, "Micrófono", 0, 100, 1, v => ((int)v).ToString(),
                 () => Math.Max(0, Audio.MicLevel()), v => { if (!loading) Audio.SetMicLevel((int)v); }, null, null, noop, false));
 
             // ----- Derecha -----
@@ -553,6 +579,48 @@ namespace GControl
             parent.Controls.Add(val);
             parent.Controls.Add(sl);
             return () => { if (chk != null) chk.On = getOn(); sl.Value = get(); val.Text = fmt(sl.Value); };
+        }
+    }
+
+    // Fila de preajuste como en G HUB: ancho completo, texto que baja de renglón si es largo,
+    // resaltado al pasar el mouse y barra de color en el elegido.
+    class PresetRow : Control
+    {
+        public bool Selected;
+        bool hot;
+        const TextFormatFlags Flags = TextFormatFlags.WordBreak | TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
+
+        public PresetRow()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            BackColor = Theme.Card;
+            Cursor = Cursors.Hand;
+        }
+
+        static readonly Font Normal = Theme.Ui(9.5f), Strong = Theme.Bold(9.5f);
+        Font RowFont { get { return Selected ? Strong : Normal; } }
+
+        // Ancho fijo y alto según el texto (uno o más renglones).
+        public void Fit(int width)
+        {
+            var sz = TextRenderer.MeasureText(Text, RowFont, new Size(width - 26, 0), Flags);
+            Size = new Size(width, Math.Max(30, sz.Height + 12));
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hot = false; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Theme.Card);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            if (Selected || hot)
+                using (var p = Art.Round(new RectangleF(0, 0, Width - 1, Height - 1), 6))
+                using (var b = new SolidBrush(Selected ? Color.FromArgb(34, 52, 70) : Theme.CardHot)) g.FillPath(b, p);
+            if (Selected)
+                using (var b = new SolidBrush(Theme.Accent)) g.FillRectangle(b, 0, 5, 3, Height - 10);
+            TextRenderer.DrawText(g, Text, RowFont, new Rectangle(14, 0, Width - 26, Height), Selected ? Theme.Accent : Theme.Text, Flags);
         }
     }
 
