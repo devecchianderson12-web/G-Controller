@@ -48,6 +48,8 @@ Puesta en marcha (una sola vez, requiere administrador):
 
 **Dispositivo que cambia de ID:** si Windows vuelve a crear el G733 con otro ID (reinstalar G HUB o el driver, otro puerto USB), G Controller lo detecta al abrir, al guardar y cuando Windows avisa un cambio de dispositivos, y pasa solo al G733 nuevo. Antes la configuración quedaba apuntando al viejo y el sonido salía sin procesar.
 
+**Menos eco en el espacio virtual:** la sala de "Espacio" dejaba reflexiones y una cola de unos -15 dB hasta 100 ms (medido con el motor de Equalizer APO), que se oía como eco, sobre todo en juegos con HRTF propio como CS2. Ahora solo quedan reflexiones tempranas muy cortas en los lados y el centro queda seco: la sensación de espacio se mantiene sin reverberación.
+
 Limitaciones: el envolvente es propio (no es DTS Headphone:X). Con un dispositivo estéreo no hay posicionamiento 7.1 real; si Windows entrega 7.1/5.1 al dispositivo, cada canal se ubica en los dos oídos. Para CS2 conviene el HRTF del juego. Puerta de ruido, compresor, limitador y reducción de ruido del micrófono están en **Micrófono y voz** (necesitan un cable de audio virtual para otras apps). El desinstalador vacía el archivo de G Controller para que no queden efectos.
 
 ## Compilar

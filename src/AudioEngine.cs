@@ -981,7 +981,9 @@ namespace GControl
     // Canal 1 = medio, canal 2 = lados (con reflexiones distintas: da amplitud sin cambiar el centro).
     static class Room
     {
-        const int Version = 2; // 2: reflexiones del centro más suaves (la v1 coloreaba hasta 9 dB, medido)
+        // 2: reflexiones del centro más suaves (la v1 coloreaba hasta 9 dB, medido).
+        // 3: sala seca. La v2 dejaba una cola de -15 dB entre 30 y 100 ms (medido con el motor): se oía como eco.
+        const int Version = 3;
 
         public static string FileName(int mode, float amount, int rate)
         {
@@ -993,17 +995,19 @@ namespace GControl
         {
             switch (mode)
             {
-                case 1: // Entretenimiento: sala más grande
-                    rt60 = 0.45; early = 0.32; tail = 0.10;
-                    times = new[] { 3.1, 5.3, 8.2, 11.7, 15.9, 20.4, 25.8 };
+                // Solo reflexiones tempranas (dan sensación de afuera de la cabeza) y una cola mínima:
+                // más de ~10 ms de reflexiones fuertes se percibe como eco, sobre todo en juegos con HRTF propio.
+                case 1: // Entretenimiento: algo más de sala
+                    rt60 = 0.14; early = 0.18; tail = 0.025;
+                    times = new[] { 2.1, 4.2, 6.9, 10.1 };
                     break;
                 case 2: // Música
-                    rt60 = 0.32; early = 0.25; tail = 0.07;
-                    times = new[] { 2.4, 4.6, 7.1, 10.3, 14.2, 18.6 };
+                    rt60 = 0.10; early = 0.15; tail = 0.018;
+                    times = new[] { 1.7, 3.4, 5.6, 8.0 };
                     break;
-                default: // Gaming: muy corta, para no tapar pasos ni disparos
-                    rt60 = 0.18; early = 0.20; tail = 0.035;
-                    times = new[] { 1.7, 3.1, 4.9, 7.3, 10.6 };
+                default: // Gaming: casi seca, para no tapar pasos ni disparos
+                    rt60 = 0.07; early = 0.12; tail = 0.010;
+                    times = new[] { 1.3, 2.6, 4.1 };
                     break;
             }
         }
@@ -1026,19 +1030,16 @@ namespace GControl
                 AddTap(mid, times[i] * rate / 1000.0, (i % 2 == 0 ? 1 : -1) * g * 0.2);
                 AddTap(sides, (times[i] + 0.37 + 0.21 * i) * rate / 1000.0, (i % 3 == 0 ? -1 : 1) * g * 1.1);
             }
-            // Cola: ruido que se apaga, más oscuro con el tiempo.
-            var rnd1 = new Random(7331 + mode);
-            var rnd2 = new Random(1337 + mode);
-            int start = (int)(rate * 0.012);
+            // Cola: ruido corto que se apaga, solo en los lados (el centro queda seco: voces y pasos nítidos).
+            var rnd = new Random(1337 + mode);
+            int start = (int)(rate * 0.005);
             double k = Math.Log(1000) / (rt60 * rate); // -60 dB en rt60
-            double lp1 = 0, lp2 = 0, cut = Math.Exp(-2 * Math.PI * 6000.0 / rate);
+            double lp = 0, cut = Math.Exp(-2 * Math.PI * 6000.0 / rate);
             for (int n = start; n < len; n++)
             {
                 double env = Math.Exp(-k * (n - start)) * Math.Min(1, (n - start) / (rate * 0.008)) * tail * a;
-                lp1 = (1 - cut) * (rnd1.NextDouble() * 2 - 1) + cut * lp1;
-                lp2 = (1 - cut) * (rnd2.NextDouble() * 2 - 1) + cut * lp2;
-                mid[n] += (float)(lp1 * env * 0.12);
-                sides[n] += (float)(lp2 * env * 0.6);
+                lp = (1 - cut) * (rnd.NextDouble() * 2 - 1) + cut * lp;
+                sides[n] += (float)(lp * env * 0.35);
             }
             // Fundido final para que no termine de golpe.
             int fade = Math.Min(len / 4, rate / 50);
