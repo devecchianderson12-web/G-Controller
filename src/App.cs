@@ -11,7 +11,7 @@ namespace GControl
 {
     static class Program
     {
-        public const string Version = "1.6.2";
+        public const string Version = "1.6.3";
 
         // true si la app se reabrió sola tras un fallo: arranca oculta en la bandeja.
         public static bool Restarted;
@@ -1041,6 +1041,7 @@ namespace GControl
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == WM_SHOWME && WM_SHOWME != 0) { ShowWindow(); return; }
+            if (m.Msg == 0x0219) AudioDevicesChanged(); // WM_DEVICECHANGE: auriculares conectados, otro puerto, driver nuevo
             if (m.Msg == WM_TASKBARCREATED && WM_TASKBARCREATED != 0)
             {
                 // El Explorador se reinició: volver a poner el icono en la bandeja.

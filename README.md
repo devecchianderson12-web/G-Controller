@@ -46,6 +46,8 @@ Puesta en marcha (una sola vez, requiere administrador):
 
 **Diagnóstico:** cada vez que cambia algo, G Controller pasa tonos de prueba (60 Hz, 1 kHz, 8 kHz) por el motor de Equalizer APO (`Benchmark.exe`, misma DLL y misma configuración que usa Windows) haciéndose pasar por el dispositivo elegido, y muestra lo medido. Solo dice "Verificado" si el motor carga la configuración para ese dispositivo y los filtros cambian el sonido. El botón **Diagnóstico** muestra cada punto: instalado, dispositivo, registro en post-mix, mejoras de Windows, `config.txt`, coincidencia del dispositivo, errores y medición.
 
+**Dispositivo que cambia de ID:** si Windows vuelve a crear el G733 con otro ID (reinstalar G HUB o el driver, otro puerto USB), G Controller lo detecta al abrir, al guardar y cuando Windows avisa un cambio de dispositivos, y pasa solo al G733 nuevo. Antes la configuración quedaba apuntando al viejo y el sonido salía sin procesar.
+
 Limitaciones: el envolvente es propio (no es DTS Headphone:X). Con un dispositivo estéreo no hay posicionamiento 7.1 real; si Windows entrega 7.1/5.1 al dispositivo, cada canal se ubica en los dos oídos. Para CS2 conviene el HRTF del juego. Puerta de ruido, compresor, limitador y reducción de ruido del micrófono están en **Micrófono y voz** (necesitan un cable de audio virtual para otras apps). El desinstalador vacía el archivo de G Controller para que no queden efectos.
 
 ## Compilar

@@ -23,16 +23,18 @@ namespace GControl
         // Al abrir la app: elegir el G733 si no hay nada elegido y reescribir la configuración.
         void InitAudio()
         {
-            try
-            {
-                if (aud.RenderId.Length == 0) { var d = Endpoints.Default(false); if (d != null) aud.RenderId = d.Id; }
-                if (aud.CaptureId.Length == 0) { var d = Endpoints.Default(true); if (d != null) aud.CaptureId = d.Id; }
-            }
-            catch (Exception e) { Program.Log(e); }
+            ResolveAudioDevices();
             AudioSettings.SeedGHubCustom();
             audioPage.AutoScroll = true;
             audioPage.Resize += (s, e) => CenterAudio();
             audioTimer.Tick += (s, e) => { audioTimer.Stop(); FlushAudio(); };
+            // Se conectó o cambió un dispositivo: esperar a que Windows termine de crearlo y revisar.
+            deviceTimer.Tick += (s, e) =>
+            {
+                deviceTimer.Stop();
+                Endpoints.ForgetCache();
+                if (ResolveAudioDevices()) { AudioApply.Invalidate(); FlushAudio(); if (audioPage.Visible) OpenAudio(); }
+            };
             if (!snapping) FlushAudio();
         }
 
@@ -43,8 +45,27 @@ namespace GControl
             audioTimer.Start();
         }
 
+        readonly System.Windows.Forms.Timer deviceTimer = new System.Windows.Forms.Timer { Interval = 2000 };
+
+        // Si el dispositivo guardado ya no existe (Windows le dio otro ID), pasar al G733 que lo reemplaza.
+        bool ResolveAudioDevices()
+        {
+            try
+            {
+                string r = Endpoints.Resolve(aud.RenderId, false), c = Endpoints.Resolve(aud.CaptureId, true);
+                bool changed = !string.Equals(r, aud.RenderId, StringComparison.OrdinalIgnoreCase) || !string.Equals(c, aud.CaptureId, StringComparison.OrdinalIgnoreCase);
+                aud.RenderId = r; aud.CaptureId = c;
+                return changed;
+            }
+            catch (Exception e) { Program.Log(e); return false; }
+        }
+
+        // Llamado desde WndProc con WM_DEVICECHANGE.
+        void AudioDevicesChanged() { deviceTimer.Stop(); deviceTimer.Start(); }
+
         void FlushAudio()
         {
+            ResolveAudioDevices();
             aud.Save();
             var snap = aud.Clone();
             int seq = ++audioSeq;

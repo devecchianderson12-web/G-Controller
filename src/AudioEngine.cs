@@ -399,6 +399,33 @@ namespace GControl
             return List(capture).Find(e => string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase));
         }
 
+        // Windows a veces vuelve a crear el dispositivo con otro ID (reinstalación de G HUB o del driver, otro puerto USB).
+        // El ID guardado deja de existir y la configuración de Equalizer APO ya no coincide con nada: sonido sin procesar.
+        // Devuelve el ID a usar: el guardado si sigue activo; si era un G733 (o ya no existe) y hay un G733 activo, ese G733.
+        public static string Resolve(string id, bool capture)
+        {
+            var list = List(capture);
+            if (string.IsNullOrEmpty(id)) { var d = Default(capture); return d != null ? d.Id : ""; }
+            if (list.Exists(e => string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase))) return id;
+            bool exists = false; string oldDevice = "";
+            try
+            {
+                using (var k = Registry.LocalMachine.OpenSubKey(Root + (capture ? "Capture" : "Render") + "\\" + id))
+                {
+                    if (k != null)
+                    {
+                        exists = true;
+                        using (var p = k.OpenSubKey("Properties")) if (p != null) oldDevice = p.GetValue(PkDevice) as string ?? "";
+                    }
+                }
+            }
+            catch { }
+            // Otro dispositivo apagado o desenchufado: se espera a que vuelva.
+            if (exists && oldDevice.IndexOf("G733", StringComparison.OrdinalIgnoreCase) < 0) return id;
+            var g = list.Find(e => e.IsG733);
+            return g != null ? g.Id : id;
+        }
+
         // El G733 si está; si no, el primero de la lista.
         public static AudioEndpoint Default(bool capture)
         {
