@@ -50,6 +50,8 @@ Puesta en marcha (una sola vez, requiere administrador):
 
 **Menos eco en el espacio virtual:** la sala de "Espacio" dejaba reflexiones y una cola de unos -15 dB hasta 100 ms (medido con el motor de Equalizer APO), que se oía como eco, sobre todo en juegos con HRTF propio como CS2. Ahora solo quedan reflexiones tempranas muy cortas en los lados y el centro queda seco: la sensación de espacio se mantiene sin reverberación.
 
+**Reparar Equalizer APO desde la app:** si Windows recrea el G733 (por ejemplo al desinstalar G HUB), Equalizer APO deja de estar en el dispositivo nuevo y el sonido sale plano; a veces su selector incluso se cierra solo. Ahora la pestaña Audio lo detecta (también el caso en que está registrado pero a Windows le falta el modo de procesamiento por defecto y no lo carga) y el botón «Reparar» lo instala en ese dispositivo con permiso de administrador, guarda los efectos originales como hace Equalizer APO y reinicia el audio de Windows, sin reiniciar la PC.
+
 Limitaciones: el envolvente es propio (no es DTS Headphone:X). Con un dispositivo estéreo no hay posicionamiento 7.1 real; si Windows entrega 7.1/5.1 al dispositivo, cada canal se ubica en los dos oídos. Para CS2 conviene el HRTF del juego. Puerta de ruido, compresor, limitador y reducción de ruido del micrófono están en **Micrófono y voz** (necesitan un cable de audio virtual para otras apps). El desinstalador vacía el archivo de G Controller para que no queden efectos.
 
 ## Compilar

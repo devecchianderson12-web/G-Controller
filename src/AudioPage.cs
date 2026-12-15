@@ -214,6 +214,24 @@ namespace GControl
                     });
                 });
             };
+            Action<string> repair = id =>
+            {
+                btnA.Enabled = btnB.Enabled = false;
+                stateText.Text = "Reparando… aceptá el permiso de Windows (el sonido se corta unos segundos).";
+                Bg(() =>
+                {
+                    bool ok = EqApo.RunElevated("--audio-repair " + id);
+                    Ui(() =>
+                    {
+                        Endpoints.ForgetCache();
+                        AudioApply.Invalidate();
+                        audioCheck = null; // la comprobación anterior es de antes de reparar
+                        FlushAudio();
+                        if (!ok) MessageBox.Show(this, "No se pudo reparar (¿se canceló el permiso?). Probá con el selector de Equalizer APO y reiniciá la PC.", "G Controller");
+                        if (!stateText.IsDisposed) { btnA.Enabled = btnB.Enabled = true; updateStatus(); }
+                    });
+                });
+            };
             updateStatus = () =>
             {
                 if (stateText.IsDisposed) return;
@@ -227,12 +245,18 @@ namespace GControl
                     text = "Falta el motor de audio. G Controller procesa el sonido de todo Windows con Equalizer APO (gratis, código abierto). Instalalo una vez, marcá tu G733 (salida y micrófono) en su selector y reiniciá la PC.";
                     col = Warn; a = "Descargar Equalizer APO"; actA = () => OpenShell(EqApo.DownloadUrl); b = "Comprobar de nuevo"; actB = recheck;
                 }
-                else if (render != null && !render.HasEqApoPostMix)
+                else if (render != null && (!render.HasEqApoPostMix || render.EfxModeMissing))
                 {
-                    text = render.HasEqApo
-                        ? "Equalizer APO está en «" + render.Label + "» solo en pre-mix y G Controller trabaja en post-mix. Abrí el selector, volvé a marcar el dispositivo y reiniciá la PC."
-                        : "Equalizer APO no está activo en «" + render.Label + "». Abrí el selector, marcá este dispositivo (y su micrófono) y reiniciá la PC.";
-                    col = Warn; a = "Abrir selector"; actA = () => { var ds = EqApo.DeviceSelector; if (ds != null) OpenShell(ds); }; b = "Comprobar de nuevo"; actB = recheck;
+                    text = render.EfxModeMissing
+                        ? "Equalizer APO está en «" + render.Label + "» pero Windows no lo carga (falta el modo de procesamiento por defecto): el sonido sale plano."
+                        : render.HasEqApo
+                        ? "Equalizer APO está en «" + render.Label + "» solo en pre-mix y G Controller trabaja en post-mix: el sonido sale plano."
+                        : "Equalizer APO no está activo en «" + render.Label + "» (pasa si Windows recrea el dispositivo, p. ej. al desinstalar G HUB): el sonido sale plano.";
+                    text += " «Reparar» lo instala en este dispositivo sin reiniciar (Windows pide permiso y el sonido se corta unos segundos).";
+                    col = Warn;
+                    string rid = render.Id;
+                    a = "Reparar"; actA = () => repair(rid);
+                    b = "Abrir selector"; actB = () => { var ds = EqApo.DeviceSelector; if (ds != null) OpenShell(ds); };
                 }
                 else if (!EqApo.Linked)
                 {

@@ -336,6 +336,7 @@ namespace GControl
         public bool HasEqApo;           // Equalizer APO está registrado en este dispositivo
         public bool HasEqApoPostMix;    // ... en post-mix (EFX), que es donde trabaja G Controller
         public bool FxDisabled;         // "Mejoras de audio" desactivadas en Windows
+        public bool EfxModeMissing;     // el efecto de endpoint no declara el modo por defecto: Windows no lo carga
         public int Channels;            // 0 = desconocido
         public int SampleRate;          // 0 = desconocido
 
@@ -360,6 +361,18 @@ namespace GControl
         const string PkDevice = "{b3f8fa53-0004-438e-9003-51a46e139bfc},6";
         const string PkDisableFx = "{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5";
         const string PkFormat = "{e4870e26-3cc5-4cd2-ba46-ca0a9a70ed04},0";
+        public const string FxKey = "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}";   // ,1 LFX ,2 GFX ,5 SFX ,6 MFX ,7 EFX
+        public const string ModesKey = "{d3993a3f-99c2-4402-b5ec-a92a0367664b}"; // ,5/,6/,7 modos de procesamiento de SFX/MFX/EFX
+        public const string ModeDefault = "{C18E2F7E-933D-4965-B7D1-1EEF228D2AF3}"; // AUDIO_SIGNALPROCESSINGMODE_DEFAULT
+        const string PkEfx = FxKey + ",7";
+        const string PkEfxModes = ModesKey + ",7";
+
+        public static bool HasDefaultMode(string[] modes)
+        {
+            if (modes == null) return false;
+            foreach (var m in modes) if (string.Equals((m ?? "").Trim(), ModeDefault, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
 
         static readonly Dictionary<string, bool> clsidCache = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
 
@@ -466,6 +479,9 @@ namespace GControl
                         // ,2 = post-mix (Windows 7) y ,7 = efecto de endpoint (Windows 8.1+).
                         if (n.EndsWith("},2") || n.EndsWith("},7")) e.HasEqApoPostMix = true;
                     }
+                    // Con el efecto en ,7, Windows solo lo carga si la lista de modos del EFX incluye el modo por defecto.
+                    var efx = fx.GetValue(PkEfx) as string;
+                    if (efx != null && IsEqApoClsid(efx)) e.EfxModeMissing = !HasDefaultMode(fx.GetValue(PkEfxModes) as string[]);
                 }
             }
             if (e.Name.Length == 0) e.Name = capture ? "Micrófono" : "Salida";
@@ -473,7 +489,7 @@ namespace GControl
         }
 
         // Un CLSID es de Equalizer APO si su DLL está en la carpeta de Equalizer APO.
-        static bool IsEqApoClsid(string clsid)
+        public static bool IsEqApoClsid(string clsid)
         {
             lock (clsidCache)
             {
@@ -651,6 +667,84 @@ namespace GControl
             var dir = OurDir;
             if (dir != null && Directory.Exists(dir)) Directory.Delete(dir, true);
             return 0;
+        }
+
+        // Instala Equalizer APO en un dispositivo de salida, como su selector (que puede cerrarse solo cuando el
+        // dispositivo quedó con efectos de un programa desinstalado, p. ej. G HUB). Probado a mano en el G733:
+        //  · ,5 (SFX) = pre-mix y ,7 (EFX) = post-mix de Equalizer APO; se quitan ,1/,2 (LFX/GFX), que reemplaza.
+        //  · Los efectos originales se guardan en Child APOs y se encadenan solo si su DLL sigue instalada.
+        //  · Las listas de modos ({d3993a3f},5/6/7) deben incluir el modo por defecto: sin él Windows no carga nada.
+        // Administradores solo puede escribir valores en FxProperties: la clave se abre con ese permiso y nada más.
+        public static int Repair(string id)
+        {
+            id = "{" + (id ?? "").Trim().Trim('{', '}').ToLowerInvariant() + "}";
+            if (id.Length != 38) return 2;
+            const string Sfx = "{EACD2258-FCAC-4FF4-B36D-419E924A6D79}", Efx = "{EC1CC9CE-FAED-4822-828A-82A81A6F018F}";
+            string P = Endpoints.FxKey, M = Endpoints.ModesKey;
+            string path = @"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render\" + id + @"\FxProperties";
+            using (var fx = Registry.LocalMachine.OpenSubKey(path, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.SetValue | RegistryRights.QueryValues))
+            {
+                if (fx == null) return 3;
+                Func<int, string> orig = n => fx.GetValue(P + "," + n) as string;
+                Func<string, bool> usable = c => c != null && c.Length == 38 && !Endpoints.IsEqApoClsid(c) && ClsidInstalled(c);
+
+                // Originales (solo la primera vez, como Equalizer APO: "!VALUE" = no existía).
+                using (var child = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\EqualizerAPO\Child APOs\" + id))
+                {
+                    if (child.GetValue("Version") == null)
+                    {
+                        foreach (int n in new[] { 1, 2, 5, 6, 7 })
+                        {
+                            var v = orig(n);
+                            child.SetValue(P + "," + n, v != null && !Endpoints.IsEqApoClsid(v) ? v : "!VALUE");
+                        }
+                        child.SetValue("AllowSilentBufferModification", "false");
+                        child.SetValue("Version", "2");
+                    }
+                    string pre = usable(orig(5)) ? orig(5) : usable(orig(1)) ? orig(1) : "";
+                    string post = usable(orig(7)) ? orig(7) : usable(orig(2)) ? orig(2) : "";
+                    child.SetValue("PreMixChild", pre);
+                    child.SetValue("PostMixChild", post);
+                }
+
+                fx.DeleteValue(P + ",1", false);
+                fx.DeleteValue(P + ",2", false);
+                fx.SetValue(P + ",5", Sfx, RegistryValueKind.String);
+                fx.SetValue(P + ",7", Efx, RegistryValueKind.String);
+                foreach (int n in new[] { 5, 6, 7 })
+                {
+                    var modes = new List<string>(fx.GetValue(M + "," + n) as string[] ?? new string[0]);
+                    if (!Endpoints.HasDefaultMode(modes.ToArray())) modes.Insert(0, Endpoints.ModeDefault);
+                    fx.SetValue(M + "," + n, modes.ToArray(), RegistryValueKind.MultiString);
+                }
+            }
+            // Que Windows relea la cadena de efectos sin reiniciar la PC.
+            RunWait("net", "stop AudioEndpointBuilder /y");
+            RunWait("net", "start Audiosrv");
+            return 0;
+        }
+
+        static bool ClsidInstalled(string clsid)
+        {
+            try
+            {
+                using (var k = Registry.ClassesRoot.OpenSubKey(@"CLSID\" + clsid + @"\InprocServer32"))
+                {
+                    var dll = k == null ? null : k.GetValue(null) as string;
+                    return dll != null && File.Exists(Environment.ExpandEnvironmentVariables(dll));
+                }
+            }
+            catch { return false; }
+        }
+
+        static void RunWait(string exe, string args)
+        {
+            try
+            {
+                using (var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true }))
+                    if (p != null) p.WaitForExit(30000);
+            }
+            catch (Exception e) { Program.Log(e); }
         }
 
         // Lanza G Controller con permisos de administrador (pide confirmación a Windows) y espera.
@@ -1079,7 +1173,7 @@ namespace GControl
     // dispositivo, si tiene errores y si los filtros hacen algo, sin suponerlo.
     class AudioCheckResult
     {
-        public bool Installed, DeviceFound, IsG733, Registered, PostMix, FxDisabled, Linked, Ran, Matched, Expected;
+        public bool Installed, DeviceFound, IsG733, Registered, PostMix, ModeMissing, FxDisabled, Linked, Ran, Matched, Expected;
         public string Device = "", Error, Detail = "";
         public float[] Gains;       // dB en 60 Hz, 1 kHz y 8 kHz (null si no se midió)
         public bool Verified { get { return Ran && Matched && Error == null; } }
@@ -1108,7 +1202,8 @@ namespace GControl
             Func<bool, string> ok = b => b ? "✔ " : "✘ ";
             sb.AppendLine(ok(Installed) + "Equalizer APO instalado");
             sb.AppendLine(ok(DeviceFound) + "Dispositivo: " + (DeviceFound ? Device : "no conectado o no elegido") + (DeviceFound && !IsG733 ? " (no es el G733)" : ""));
-            sb.AppendLine(ok(Registered && PostMix) + "Equalizer APO registrado en post-mix del dispositivo" + (Registered && !PostMix ? " (solo en pre-mix)" : ""));
+            sb.AppendLine(ok(Registered && PostMix) + "Equalizer APO registrado en post-mix del dispositivo" +
+                (ModeMissing ? " (Windows no lo carga: falta el modo de procesamiento por defecto; usá «Reparar»)" : Registered && !PostMix ? " (solo en pre-mix)" : ""));
             sb.AppendLine(ok(!FxDisabled) + "Mejoras de audio de Windows activadas");
             sb.AppendLine(ok(Linked) + "config.txt incluye la configuración de G Controller");
             sb.AppendLine(ok(Ran && Matched) + "El motor carga la configuración para este dispositivo" + (Ran ? "" : " (no se pudo probar)"));
@@ -1153,7 +1248,8 @@ namespace GControl
                 r.Device = ep.Label + (ep.Format.Length > 0 ? " · " + ep.Format : "");
                 r.IsG733 = ep.IsG733;
                 r.Registered = ep.HasEqApo;
-                r.PostMix = ep.HasEqApoPostMix;
+                r.PostMix = ep.HasEqApoPostMix && !ep.EfxModeMissing;
+                r.ModeMissing = ep.EfxModeMissing;
                 r.FxDisabled = ep.FxDisabled;
             }
             r.Linked = EqApo.Linked;

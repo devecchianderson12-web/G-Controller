@@ -11,7 +11,7 @@ namespace GControl
 {
     static class Program
     {
-        public const string Version = "1.6.4";
+        public const string Version = "1.6.5";
 
         // true si la app se reabrió sola tras un fallo: arranca oculta en la bandeja.
         public static bool Restarted;
@@ -31,6 +31,12 @@ namespace GControl
             {
                 // Copia con permisos de administrador: conecta o desconecta Equalizer APO y sale.
                 try { Environment.Exit(args[0] == "--audio-link" ? EqApo.Link() : EqApo.Unlink()); }
+                catch (Exception e) { Log(e); Environment.Exit(1); }
+            }
+            if (args.Length == 2 && args[0] == "--audio-repair")
+            {
+                // Copia con permisos de administrador: instala Equalizer APO en el dispositivo y sale.
+                try { Environment.Exit(EqApo.Repair(args[1])); }
                 catch (Exception e) { Log(e); Environment.Exit(1); }
             }
             Restarted = args.Length > 0 && args[0] == "--restart";
