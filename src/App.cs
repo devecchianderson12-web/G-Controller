@@ -11,7 +11,7 @@ namespace GControl
 {
     static class Program
     {
-        public const string Version = "1.6.5";
+        public const string Version = "1.6.6";
 
         // true si la app se reabrió sola tras un fallo: arranca oculta en la bandeja.
         public static bool Restarted;
@@ -33,10 +33,10 @@ namespace GControl
                 try { Environment.Exit(args[0] == "--audio-link" ? EqApo.Link() : EqApo.Unlink()); }
                 catch (Exception e) { Log(e); Environment.Exit(1); }
             }
-            if (args.Length == 2 && args[0] == "--audio-repair")
+            if (args.Length == 3 && args[0] == "--audio-setup")
             {
-                // Copia con permisos de administrador: instala Equalizer APO en el dispositivo y sale.
-                try { Environment.Exit(EqApo.Repair(args[1])); }
+                // Copia con permisos de administrador: conecta Equalizer APO, lo instala en la salida y el micrófono y sale.
+                try { Environment.Exit(EqApo.Setup(args[1], args[2])); }
                 catch (Exception e) { Log(e); Environment.Exit(1); }
             }
             Restarted = args.Length > 0 && args[0] == "--restart";
@@ -197,10 +197,13 @@ namespace GControl
         readonly Image imgMouse = Program.Resource("g305.png"), imgHeadset = Program.Resource("g733.png");
         readonly Font h1 = Theme.Bold(20f), h2 = Theme.Bold(11f), small = Theme.Ui(9.5f);
         readonly Label updStatus = new Label();
+        readonly FlatButton updNow = new FlatButton { Filled = true, Visible = false };
+        IconButton gear;
+        Updater.Release pending;   // versión nueva encontrada (null = ninguna)
+        bool checking, downloading;
         int mouseLevel = -2, headsetLevel = -2;
         int busy;
         bool quitting, snapping;
-        UpdateToast toast;
         Osd osd;
 
         public MainForm()
@@ -312,7 +315,7 @@ namespace GControl
             tabAudio.Click += (s, e) => OpenAudio();
             top.Controls.Add(tabAudio);
 
-            var gear = new IconButton(IconButton.Kind.Gear) { Size = new Size(40, 40) };
+            gear = new IconButton(IconButton.Kind.Gear) { Size = new Size(40, 40) };
             gear.Click += (s, e) => ShowPage(settings);
             var min = new IconButton(IconButton.Kind.Min) { Size = new Size(44, 32) };
             min.Click += (s, e) => Hide();
@@ -775,13 +778,17 @@ namespace GControl
             settings.Controls.Add(min);
             y += 60;
             var check = new FlatButton { Text = "Buscar actualizaciones", Size = new Size(200, 34), Location = new Point(x, y) };
-            check.Click += (s, e) => { updStatus.Text = "Buscando…"; CheckUpdate(true); };
+            check.Click += (s, e) => CheckUpdate(true);
             settings.Controls.Add(check);
-            updStatus.SetBounds(x + 214, y, 300, 34);
+            // Si hay una versión nueva, al lado aparece "Actualizar a vX" (en vez de un cartel aparte).
+            updNow.SetBounds(x + 214, y, 190, 34);
+            updNow.Click += (s, e) => InstallUpdate();
+            settings.Controls.Add(updNow);
             updStatus.ForeColor = Theme.Dim;
             updStatus.BackColor = Theme.Back;
             updStatus.TextAlign = ContentAlignment.MiddleLeft;
             settings.Controls.Add(updStatus);
+            LayoutUpdate();
             y += 60;
             settings.Controls.Add(new Label
             {
@@ -792,35 +799,60 @@ namespace GControl
 
         // ---------- Actualizaciones ----------
 
+        // Busca en la release. Antes quedaba en "Buscando…" para siempre si el cartel de actualización estaba abierto.
         void CheckUpdate(bool manual)
         {
-            if (snapping || (toast != null && !toast.IsDisposed)) return;
+            if (snapping || checking || downloading) return;
+            checking = true;
+            if (manual) { updStatus.Text = "Buscando…"; LayoutUpdate(); }
             Bg(() =>
             {
-                var r = Updater.Check();
-                if (!IsHandleCreated) return;
+                Updater.Release r = null;
+                try { r = Updater.Check(); } catch (Exception e) { Program.Log(e); }
+                if (!IsHandleCreated) { checking = false; return; }
                 Ui(new Action(() =>
                 {
-                    if (r != null) ShowToast(r);
-                    else if (manual) updStatus.Text = "Ya tienes la última versión.";
+                    checking = false;
+                    if (r != null) pending = r;
+                    updStatus.Text = pending != null ? "" : manual ? "Ya tenés la última versión." : updStatus.Text;
+                    LayoutUpdate();
                 }));
             });
         }
 
-        void ShowToast(Updater.Release r)
+        // Botón "Actualizar a vX" al lado de "Buscar actualizaciones" y un punto en el engranaje.
+        void LayoutUpdate()
         {
-            if (toast != null && !toast.IsDisposed) return;
-            toast = new UpdateToast(r);
-            toast.UpdateClicked += (s, e) => Bg(() =>
+            bool show = pending != null;
+            if (show && !downloading) updNow.Text = "Actualizar a " + pending.Tag;
+            updNow.Visible = show;
+            var b = updNow.Bounds;
+            updStatus.SetBounds(show ? b.Right + 14 : b.Left, b.Top, 320, b.Height);
+            if (gear != null && gear.Badge != show) { gear.Badge = show; gear.Invalidate(); }
+        }
+
+        void InstallUpdate()
+        {
+            var r = pending;
+            if (r == null || downloading) return;
+            downloading = true;
+            updNow.Enabled = false;
+            updNow.Text = "Descargando…";
+            updStatus.Text = "";
+            Bg(() =>
             {
-                string err = Updater.Prepare(r, Application.ExecutablePath);
+                string err;
+                try { err = Updater.Prepare(r, Application.ExecutablePath); }
+                catch (Exception e) { Program.Log(e); err = e.Message; }
                 Ui(new Action(() =>
                 {
-                    if (err == null) Quit();
-                    else toast.Fail(err);
+                    if (err == null) { Quit(); return; }
+                    downloading = false;
+                    updNow.Enabled = true;
+                    updStatus.Text = err;
+                    LayoutUpdate();
                 }));
             });
-            toast.Popup();
         }
 
         // ---------- Ventana y bandeja ----------
@@ -1163,6 +1195,7 @@ namespace GControl
     {
         public enum Kind { Gear, Min, Max, Close }
         public bool Restore;
+        public bool Badge;   // punto de aviso (hay actualización)
         readonly Kind kind;
         bool hot;
 
@@ -1204,6 +1237,8 @@ namespace GControl
                     g.DrawEllipse(pen, cx - 7, cy - 7, 14, 14);
                 }
             }
+            if (Badge)
+                using (var dot = new SolidBrush(Theme.Accent)) g.FillEllipse(dot, cx + 6, cy - 12, 8, 8);
         }
     }
 }

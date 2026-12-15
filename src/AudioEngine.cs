@@ -337,6 +337,10 @@ namespace GControl
         public bool HasEqApoPostMix;    // ... en post-mix (EFX), que es donde trabaja G Controller
         public bool FxDisabled;         // "Mejoras de audio" desactivadas en Windows
         public bool EfxModeMissing;     // el efecto de endpoint no declara el modo por defecto: Windows no lo carga
+        public bool CaptureReady;       // micrófono: Equalizer APO está donde Windows lo carga
+
+        // Hay que (re)instalar Equalizer APO en este dispositivo para que G Controller funcione.
+        public bool NeedsSetup { get { return Capture ? !CaptureReady : !HasEqApoPostMix || EfxModeMissing; } }
         public int Channels;            // 0 = desconocido
         public int SampleRate;          // 0 = desconocido
 
@@ -482,6 +486,11 @@ namespace GControl
                     // Con el efecto en ,7, Windows solo lo carga si la lista de modos del EFX incluye el modo por defecto.
                     var efx = fx.GetValue(PkEfx) as string;
                     if (efx != null && IsEqApoClsid(efx)) e.EfxModeMissing = !HasDefaultMode(fx.GetValue(PkEfxModes) as string[]);
+                    // Micrófono: Equalizer APO trabaja en SFX (,5, con el modo por defecto) o en LFX (,1).
+                    var sfx = fx.GetValue(FxKey + ",5") as string;
+                    var lfx = fx.GetValue(FxKey + ",1") as string;
+                    e.CaptureReady = (sfx != null && IsEqApoClsid(sfx) && HasDefaultMode(fx.GetValue(ModesKey + ",5") as string[])) ||
+                                     (lfx != null && IsEqApoClsid(lfx));
                 }
             }
             if (e.Name.Length == 0) e.Name = capture ? "Micrófono" : "Salida";
@@ -611,21 +620,6 @@ namespace GControl
             catch { return false; }
         }
 
-        // Selector de dispositivos de Equalizer APO (Device Selector en 1.4+, Configurator antes).
-        public static string DeviceSelector
-        {
-            get
-            {
-                var p = InstallPath;
-                if (p == null) return null;
-                foreach (var n in new[] { "DeviceSelector.exe", "Configurator.exe" })
-                {
-                    var f = Path.Combine(p, n);
-                    if (File.Exists(f)) return f;
-                }
-                return null;
-            }
-        }
 
         // ----- Se ejecutan en una copia de G Controller con permisos de administrador -----
 
@@ -669,19 +663,35 @@ namespace GControl
             return 0;
         }
 
-        // Instala Equalizer APO en un dispositivo de salida, como su selector (que puede cerrarse solo cuando el
-        // dispositivo quedó con efectos de un programa desinstalado, p. ej. G HUB). Probado a mano en el G733:
-        //  · ,5 (SFX) = pre-mix y ,7 (EFX) = post-mix de Equalizer APO; se quitan ,1/,2 (LFX/GFX), que reemplaza.
+        // Configuración completa en un paso (para una PC nueva o después de que Windows recree el G733):
+        // conecta G Controller con Equalizer APO y lo instala en la salida y en el micrófono elegidos.
+        // Hace lo mismo que el selector de Equalizer APO, que puede cerrarse solo cuando el dispositivo quedó con
+        // efectos de un programa desinstalado (p. ej. G HUB). Probado en el G733 (salida y micrófono):
+        //  · Salida: ,5 (SFX) = pre-mix y ,7 (EFX) = post-mix de Equalizer APO. Micrófono: ,5 (SFX) = pre-mix.
+        //  · Se quitan ,1/,2 (LFX/GFX, los reemplaza) y los efectos cuya DLL ya no existe.
         //  · Los efectos originales se guardan en Child APOs y se encadenan solo si su DLL sigue instalada.
         //  · Las listas de modos ({d3993a3f},5/6/7) deben incluir el modo por defecto: sin él Windows no carga nada.
+        public static int Setup(string renderId, string captureId)
+        {
+            int r = Link();
+            if (r != 0) return r;
+            if (!string.IsNullOrEmpty(renderId) && renderId != "-") { r = RepairEndpoint(renderId, false); if (r != 0) return r; }
+            // El micrófono es opcional: si falla no se pierde lo de la salida.
+            if (!string.IsNullOrEmpty(captureId) && captureId != "-") try { RepairEndpoint(captureId, true); } catch (Exception e) { Program.Log(e); }
+            // Que Windows relea la cadena de efectos sin reiniciar la PC.
+            RunWait("net", "stop AudioEndpointBuilder /y");
+            RunWait("net", "start Audiosrv");
+            return 0;
+        }
+
         // Administradores solo puede escribir valores en FxProperties: la clave se abre con ese permiso y nada más.
-        public static int Repair(string id)
+        static int RepairEndpoint(string id, bool capture)
         {
             id = "{" + (id ?? "").Trim().Trim('{', '}').ToLowerInvariant() + "}";
             if (id.Length != 38) return 2;
             const string Sfx = "{EACD2258-FCAC-4FF4-B36D-419E924A6D79}", Efx = "{EC1CC9CE-FAED-4822-828A-82A81A6F018F}";
             string P = Endpoints.FxKey, M = Endpoints.ModesKey;
-            string path = @"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render\" + id + @"\FxProperties";
+            string path = @"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\" + (capture ? "Capture" : "Render") + "\\" + id + @"\FxProperties";
             using (var fx = Registry.LocalMachine.OpenSubKey(path, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.SetValue | RegistryRights.QueryValues))
             {
                 if (fx == null) return 3;
@@ -702,25 +712,29 @@ namespace GControl
                         child.SetValue("Version", "2");
                     }
                     string pre = usable(orig(5)) ? orig(5) : usable(orig(1)) ? orig(1) : "";
-                    string post = usable(orig(7)) ? orig(7) : usable(orig(2)) ? orig(2) : "";
+                    string post = capture ? "" : usable(orig(7)) ? orig(7) : usable(orig(2)) ? orig(2) : "";
                     child.SetValue("PreMixChild", pre);
                     child.SetValue("PostMixChild", post);
                 }
 
                 fx.DeleteValue(P + ",1", false);
                 fx.DeleteValue(P + ",2", false);
-                fx.SetValue(P + ",5", Sfx, RegistryValueKind.String);
-                fx.SetValue(P + ",7", Efx, RegistryValueKind.String);
-                foreach (int n in new[] { 5, 6, 7 })
+                // Efectos de un programa desinstalado (su DLL ya no existe): Windows no puede armar la cadena.
+                foreach (int n in capture ? new[] { 6, 7 } : new[] { 6 })
                 {
+                    var v = orig(n);
+                    if (v != null && !Endpoints.IsEqApoClsid(v) && !ClsidInstalled(v)) { fx.DeleteValue(P + "," + n, false); fx.DeleteValue(M + "," + n, false); }
+                }
+                fx.SetValue(P + ",5", Sfx, RegistryValueKind.String);
+                if (!capture) fx.SetValue(P + ",7", Efx, RegistryValueKind.String);
+                foreach (int n in capture ? new[] { 5 } : new[] { 5, 6, 7 })
+                {
+                    if (n == 6 && fx.GetValue(P + ",6") == null) continue;
                     var modes = new List<string>(fx.GetValue(M + "," + n) as string[] ?? new string[0]);
                     if (!Endpoints.HasDefaultMode(modes.ToArray())) modes.Insert(0, Endpoints.ModeDefault);
                     fx.SetValue(M + "," + n, modes.ToArray(), RegistryValueKind.MultiString);
                 }
             }
-            // Que Windows relea la cadena de efectos sin reiniciar la PC.
-            RunWait("net", "stop AudioEndpointBuilder /y");
-            RunWait("net", "start Audiosrv");
             return 0;
         }
 

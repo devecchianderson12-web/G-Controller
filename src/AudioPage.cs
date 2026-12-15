@@ -214,20 +214,24 @@ namespace GControl
                     });
                 });
             };
-            Action<string> repair = id =>
+            // Configuración completa en un paso (PC nueva, o Windows recreó el G733): conecta Equalizer APO y lo
+            // instala en la salida y el micrófono elegidos, sin reiniciar la PC.
+            Action setup = () =>
             {
                 btnA.Enabled = btnB.Enabled = false;
-                stateText.Text = "Reparando… aceptá el permiso de Windows (el sonido se corta unos segundos).";
+                stateText.Text = "Configurando… aceptá el permiso de Windows (el sonido se corta unos segundos).";
+                var cap = Endpoints.Find(aud.CaptureId, true);
+                string args = "--audio-setup " + (aud.RenderId.Length > 0 ? aud.RenderId : "-") + " " + (cap != null ? cap.Id : "-");
                 Bg(() =>
                 {
-                    bool ok = EqApo.RunElevated("--audio-repair " + id);
+                    bool ok = EqApo.RunElevated(args);
                     Ui(() =>
                     {
                         Endpoints.ForgetCache();
                         AudioApply.Invalidate();
-                        audioCheck = null; // la comprobación anterior es de antes de reparar
+                        audioCheck = null; // la comprobación anterior es de antes de configurar
                         FlushAudio();
-                        if (!ok) MessageBox.Show(this, "No se pudo reparar (¿se canceló el permiso?). Probá con el selector de Equalizer APO y reiniciá la PC.", "G Controller");
+                        if (!ok) MessageBox.Show(this, "No se pudo configurar (¿se canceló el permiso?). Probá con el selector de Equalizer APO y reiniciá la PC.", "G Controller");
                         if (!stateText.IsDisposed) { btnA.Enabled = btnB.Enabled = true; updateStatus(); }
                     });
                 });
@@ -236,32 +240,31 @@ namespace GControl
             {
                 if (stateText.IsDisposed) return;
                 var render = Endpoints.Find(aud.RenderId, false);
+                var mic = Endpoints.Find(aud.CaptureId, true);
                 string text, a = null, b = null;
                 Color col;
                 actA = actB = null;
                 Action recheck = () => { Endpoints.ForgetCache(); AudioApply.Invalidate(); FlushAudio(); updateStatus(); };
                 if (!EqApo.Installed)
                 {
-                    text = "Falta el motor de audio. G Controller procesa el sonido de todo Windows con Equalizer APO (gratis, código abierto). Instalalo una vez, marcá tu G733 (salida y micrófono) en su selector y reiniciá la PC.";
+                    text = "Falta el motor de audio. G Controller procesa el sonido de todo Windows con Equalizer APO (gratis, código abierto). Instalalo una vez (en su selector podés no marcar nada y cerrarlo) y después tocá «Comprobar de nuevo»: G Controller configura el resto.";
                     col = Warn; a = "Descargar Equalizer APO"; actA = () => OpenShell(EqApo.DownloadUrl); b = "Comprobar de nuevo"; actB = recheck;
                 }
-                else if (render != null && (!render.HasEqApoPostMix || render.EfxModeMissing))
+                else if (!EqApo.Linked || (render != null && render.NeedsSetup) || (aud.MicOn && mic != null && mic.NeedsSetup))
                 {
-                    text = render.EfxModeMissing
+                    text = render != null && render.EfxModeMissing
                         ? "Equalizer APO está en «" + render.Label + "» pero Windows no lo carga (falta el modo de procesamiento por defecto): el sonido sale plano."
-                        : render.HasEqApo
+                        : render != null && render.NeedsSetup && render.HasEqApo
                         ? "Equalizer APO está en «" + render.Label + "» solo en pre-mix y G Controller trabaja en post-mix: el sonido sale plano."
-                        : "Equalizer APO no está activo en «" + render.Label + "» (pasa si Windows recrea el dispositivo, p. ej. al desinstalar G HUB): el sonido sale plano.";
-                    text += " «Reparar» lo instala en este dispositivo sin reiniciar (Windows pide permiso y el sonido se corta unos segundos).";
+                        : render != null && render.NeedsSetup
+                        ? "Equalizer APO no está activo en «" + render.Label + "» (pasa en una PC nueva o si Windows recrea el dispositivo, p. ej. al desinstalar G HUB): el sonido sale plano."
+                        : !EqApo.Linked
+                        ? "Falta conectar G Controller con Equalizer APO."
+                        : "Equalizer APO no está activo en el micrófono «" + mic.Label + "»: los filtros de micrófono no se aplican.";
+                    text += " «Configurar» lo deja todo listo (salida y micrófono) sin reiniciar: Windows pide permiso una vez y el sonido se corta unos segundos.";
                     col = Warn;
-                    string rid = render.Id;
-                    a = "Reparar"; actA = () => repair(rid);
-                    b = "Abrir selector"; actB = () => { var ds = EqApo.DeviceSelector; if (ds != null) OpenShell(ds); };
-                }
-                else if (!EqApo.Linked)
-                {
-                    text = "Falta conectar G Controller con Equalizer APO. Se hace una sola vez y Windows pide permiso de administrador.";
-                    col = Warn; a = "Conectar"; actA = () => link(true); b = "Comprobar de nuevo"; actB = recheck;
+                    a = "Configurar"; actA = setup;
+                    b = "Comprobar de nuevo"; actB = recheck;
                 }
                 else if (audioError != null)
                 {
