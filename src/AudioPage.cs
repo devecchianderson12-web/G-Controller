@@ -168,16 +168,19 @@ namespace GControl
             var stateText = new Label { AutoSize = false, Location = new Point(16, 4), Size = new Size(stateCard.Width - 16 - 16 - 370, 58), TextAlign = ContentAlignment.MiddleLeft, BackColor = Theme.Card, Font = Theme.Ui(9f) };
             var btnA = new FlatButton { Filled = true, Size = new Size(200, 32), Location = new Point(stateCard.Width - 16 - 200, 17) };
             var btnB = new FlatButton { Size = new Size(160, 32), Location = new Point(stateCard.Width - 16 - 200 - 8 - 160, 17) };
-            stateCard.Controls.AddRange(new Control[] { stateText, btnA, btnB });
-            Action actA = null, actB = null;
+            // "Configurar" siempre a mano (aunque todo funcione): reinstalar es seguro y se puede repetir.
+            var btnC = new FlatButton { Text = "Configurar", Size = new Size(120, 32), Location = new Point(btnB.Left - 8 - 120, 17) };
+            stateCard.Controls.AddRange(new Control[] { stateText, btnA, btnB, btnC });
+            Action actA = null, actB = null, actC = null;
             btnA.Click += (s, e) => { if (actA != null) actA(); };
             btnB.Click += (s, e) => { if (actB != null) actB(); };
+            btnC.Click += (s, e) => { if (actC != null) actC(); };
 
             Action updateStatus = null;
             // Diagnóstico completo: vuelve a escribir, prueba con el motor y muestra cada punto.
             Action runDiagnosis = () =>
             {
-                btnA.Enabled = btnB.Enabled = false;
+                btnA.Enabled = btnB.Enabled = btnC.Enabled = false;
                 stateText.Text = "Comprobando con el motor de Equalizer APO…";
                 stateText.ForeColor = Theme.Dim;
                 var snap = aud.Clone();
@@ -191,7 +194,7 @@ namespace GControl
                     {
                         audioError = err;
                         audioCheck = check;
-                        if (!stateText.IsDisposed) { btnA.Enabled = btnB.Enabled = true; updateStatus(); }
+                        if (!stateText.IsDisposed) { btnA.Enabled = btnB.Enabled = btnC.Enabled = true; updateStatus(); }
                         string report = check.Report();
                         if (err != null) report = "✘ Último error: " + err + "\r\n" + report;
                         MessageBox.Show(this, report, "Diagnóstico de audio");
@@ -200,7 +203,7 @@ namespace GControl
             };
             Action<bool> link = on =>
             {
-                btnA.Enabled = btnB.Enabled = false;
+                btnA.Enabled = btnB.Enabled = btnC.Enabled = false;
                 stateText.Text = on ? "Conectando… aceptá el permiso de Windows." : "Desconectando… aceptá el permiso de Windows.";
                 Bg(() =>
                 {
@@ -210,7 +213,7 @@ namespace GControl
                         AudioApply.Invalidate();
                         if (on && ok) FlushAudio();
                         if (!ok) MessageBox.Show(this, on ? "No se pudo conectar con Equalizer APO (¿se canceló el permiso?)." : "No se pudo desconectar Equalizer APO.", "G Controller");
-                        if (!stateText.IsDisposed) { btnA.Enabled = btnB.Enabled = true; updateStatus(); }
+                        if (!stateText.IsDisposed) { btnA.Enabled = btnB.Enabled = btnC.Enabled = true; updateStatus(); }
                     });
                 });
             };
@@ -218,7 +221,7 @@ namespace GControl
             // instala en la salida y el micrófono elegidos, sin reiniciar la PC.
             Action setup = () =>
             {
-                btnA.Enabled = btnB.Enabled = false;
+                btnA.Enabled = btnB.Enabled = btnC.Enabled = false;
                 stateText.Text = "Configurando… aceptá el permiso de Windows (el sonido se corta unos segundos).";
                 var cap = Endpoints.Find(aud.CaptureId, true);
                 string args = "--audio-setup " + (aud.RenderId.Length > 0 ? aud.RenderId : "-") + " " + (cap != null ? cap.Id : "-");
@@ -232,7 +235,7 @@ namespace GControl
                         audioCheck = null; // la comprobación anterior es de antes de configurar
                         FlushAudio();
                         if (!ok) MessageBox.Show(this, "No se pudo configurar (¿se canceló el permiso?). Probá con el selector de Equalizer APO y reiniciá la PC.", "G Controller");
-                        if (!stateText.IsDisposed) { btnA.Enabled = btnB.Enabled = true; updateStatus(); }
+                        if (!stateText.IsDisposed) { btnA.Enabled = btnB.Enabled = btnC.Enabled = true; updateStatus(); }
                     });
                 });
             };
@@ -243,7 +246,7 @@ namespace GControl
                 var mic = Endpoints.Find(aud.CaptureId, true);
                 string text, a = null, b = null;
                 Color col;
-                actA = actB = null;
+                actA = actB = actC = null;
                 Action recheck = () => { Endpoints.ForgetCache(); AudioApply.Invalidate(); FlushAudio(); updateStatus(); };
                 if (!EqApo.Installed)
                 {
@@ -312,6 +315,11 @@ namespace GControl
                 stateText.ForeColor = col;
                 btnA.Text = a ?? ""; btnA.Visible = a != null;
                 btnB.Text = b ?? ""; btnB.Visible = b != null;
+                // Tercer botón fijo, salvo cuando "Configurar" ya es el principal o falta instalar Equalizer APO.
+                bool showC = EqApo.Installed && a != "Configurar";
+                actC = showC ? setup : null;
+                btnC.Visible = showC;
+                stateText.Width = (showC ? btnC.Left : btnB.Left) - 16 - 16;
             };
 
             // ----- Columna izquierda: salida y perfiles -----
